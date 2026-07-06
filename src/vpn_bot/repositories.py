@@ -70,6 +70,15 @@ class VpnBotRepository:
         await self.session.refresh(order)
         return order
 
+    async def mark_order_rejected(self, order: OrderRecord, notes: str | None = None) -> OrderRecord:
+        order.payment_status = PaymentStatus.REJECTED.value
+        order.order_status = OrderStatus.CANCELLED.value
+        if notes is not None:
+            order.notes = notes
+        await self.session.commit()
+        await self.session.refresh(order)
+        return order
+
     async def create_subscription(self, subscription: Subscription) -> SubscriptionRecord:
         record = SubscriptionRecord(
             customer_id=subscription.customer_id,

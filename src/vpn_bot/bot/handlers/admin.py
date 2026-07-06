@@ -11,6 +11,7 @@ from vpn_bot.domain.enums import SubscriptionStatus
 from vpn_bot.integrations.three_x_ui.client import ThreeXUIClient
 from vpn_bot.repositories import VpnBotRepository
 from vpn_bot.services.order_approval import approve_order_and_provision
+from vpn_bot.services.payment_rejection import reject_order_payment
 from vpn_bot.services.retry_provisioning import retry_order_provisioning
 
 router = Router(name="admin")
@@ -29,7 +30,7 @@ def _format_pending_payment_orders(orders: list[OrderRecord]) -> str:
     lines = ["Pending payment review:"]
     for order in orders:
         lines.append(f"- #{order.id}: customer {order.customer_id}, plan {order.plan_code}")
-    lines.append("\nReply with: Approve Order <id>")
+    lines.append("\nReply with: Approve Order <id> or Reject Order <id>")
     return "\n".join(lines)
 
 
@@ -47,6 +48,10 @@ def _numeric_id_after_prefix(text: str | None, prefix: str) -> int | None:
 
 def _order_id_for_approval_text(text: str | None) -> int | None:
     return _numeric_id_after_prefix(text, "approve order ")
+
+
+def _order_id_for_rejection_text(text: str | None) -> int | None:
+    return _numeric_id_after_prefix(text, "reject order ")
 
 
 def _order_id_for_retry_text(text: str | None) -> int | None:
@@ -167,6 +172,29 @@ async def handle_approve_order(message: Message) -> None:
         f"Customer: {order.customer_id}\n"
         f"Plan: {order.plan_code}"
     )
+
+
+@router.message(lambda m: _order_id_for_rejection_text(m.text) is not None)
+async def handle_reject_order(message: Message) -> None:
+    if await _deny_non_admin(message):
+        return
+
+    order_id = _order_id_for_rejection_text(message.text)
+    if order_id is None:
+        return
+
+    settings = load_settings()
+    try:
+        order = await reject_order_payment(
+            session_factory=make_session_factory(settings),
+            order_id=order_id,
+            notes="Rejected by admin from Telegram",
+        )
+    except KeyError:
+        await message.answer(f"Order #{order_id} was not found.")
+        return
+
+    await message.answer(f"Order #{order.id} rejected.")
 
 
 @router.message(lambda m: _order_id_for_retry_text(m.text) is not None)
