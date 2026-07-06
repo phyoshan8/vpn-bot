@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from aiogram import Router
 from aiogram.types import Message
 
@@ -5,7 +7,9 @@ from vpn_bot.bot.keyboards import admin_menu
 from vpn_bot.config import Settings, load_settings
 from vpn_bot.db.models import OrderRecord
 from vpn_bot.db.session import make_session_factory
+from vpn_bot.integrations.three_x_ui.client import ThreeXUIClient
 from vpn_bot.repositories import VpnBotRepository
+from vpn_bot.services.order_approval import approve_order_and_provision
 
 router = Router(name="admin")
 
@@ -23,7 +27,21 @@ def _format_pending_payment_orders(orders: list[OrderRecord]) -> str:
     lines = ["Pending payment review:"]
     for order in orders:
         lines.append(f"- #{order.id}: customer {order.customer_id}, plan {order.plan_code}")
+    lines.append("\nReply with: Approve Order <id>")
     return "\n".join(lines)
+
+
+def _order_id_for_approval_text(text: str | None) -> int | None:
+    if text is None:
+        return None
+    prefix = "approve order "
+    normalized = text.strip().lower()
+    if not normalized.startswith(prefix):
+        return None
+    raw_id = normalized.removeprefix(prefix).strip()
+    if not raw_id.isdigit():
+        return None
+    return int(raw_id)
 
 
 async def _deny_non_admin(message: Message) -> bool:
@@ -52,6 +70,34 @@ async def handle_pending_payments(message: Message) -> None:
         orders = await repo.list_pending_payment_orders()
 
     await message.answer(_format_pending_payment_orders(orders))
+
+
+@router.message(lambda m: _order_id_for_approval_text(m.text) is not None)
+async def handle_approve_order(message: Message) -> None:
+    if await _deny_non_admin(message):
+        return
+
+    order_id = _order_id_for_approval_text(message.text)
+    if order_id is None:
+        return
+
+    settings = load_settings()
+    try:
+        order = await approve_order_and_provision(
+            session_factory=make_session_factory(settings),
+            order_id=order_id,
+            provisioner=ThreeXUIClient(settings=settings),
+            now=datetime.utcnow(),
+        )
+    except KeyError:
+        await message.answer(f"Order #{order_id} was not found.")
+        return
+
+    await message.answer(
+        f"Order #{order.id} approved and provisioned.\n"
+        f"Customer: {order.customer_id}\n"
+        f"Plan: {order.plan_code}"
+    )
 
 
 @router.message(lambda m: m.text == "Search Customer")
