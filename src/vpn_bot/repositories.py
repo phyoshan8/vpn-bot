@@ -3,7 +3,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vpn_bot.db.models import AdminActionRecord, CustomerRecord, OrderRecord, SubscriptionRecord
+from vpn_bot.db.models import AdminActionRecord, CustomerRecord, NodeAccessRecord, OrderRecord, SubscriptionRecord
 from vpn_bot.domain.enums import OrderStatus, PaymentStatus, ProvisioningStatus, SubscriptionStatus
 from vpn_bot.domain.models import Subscription
 
@@ -127,6 +127,31 @@ class VpnBotRepository:
         await self.session.commit()
         await self.session.refresh(subscription)
         return subscription
+
+    async def create_node_access(
+        self,
+        subscription_id: int,
+        node_code: str,
+        remote_client_id: str | None = None,
+    ) -> NodeAccessRecord:
+        record = NodeAccessRecord(
+            subscription_id=subscription_id,
+            node_code=node_code,
+            enabled=True,
+            remote_client_id=remote_client_id,
+        )
+        self.session.add(record)
+        await self.session.commit()
+        await self.session.refresh(record)
+        return record
+
+    async def list_node_access_for_subscription(self, subscription_id: int) -> list[NodeAccessRecord]:
+        result = await self.session.execute(
+            select(NodeAccessRecord)
+            .where(NodeAccessRecord.subscription_id == subscription_id)
+            .order_by(NodeAccessRecord.id.asc())
+        )
+        return list(result.scalars().all())
 
     async def log_admin_action(
         self,
