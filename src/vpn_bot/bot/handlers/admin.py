@@ -11,6 +11,7 @@ from vpn_bot.domain.enums import SubscriptionStatus
 from vpn_bot.integrations.three_x_ui.client import ThreeXUIClient
 from vpn_bot.repositories import VpnBotRepository
 from vpn_bot.services.order_approval import approve_order_and_provision
+from vpn_bot.services.retry_provisioning import retry_order_provisioning
 
 router = Router(name="admin")
 
@@ -32,10 +33,9 @@ def _format_pending_payment_orders(orders: list[OrderRecord]) -> str:
     return "\n".join(lines)
 
 
-def _order_id_for_approval_text(text: str | None) -> int | None:
+def _numeric_id_after_prefix(text: str | None, prefix: str) -> int | None:
     if text is None:
         return None
-    prefix = "approve order "
     normalized = text.strip().lower()
     if not normalized.startswith(prefix):
         return None
@@ -43,19 +43,18 @@ def _order_id_for_approval_text(text: str | None) -> int | None:
     if not raw_id.isdigit():
         return None
     return int(raw_id)
+
+
+def _order_id_for_approval_text(text: str | None) -> int | None:
+    return _numeric_id_after_prefix(text, "approve order ")
+
+
+def _order_id_for_retry_text(text: str | None) -> int | None:
+    return _numeric_id_after_prefix(text, "retry provisioning ")
 
 
 def _telegram_id_for_customer_search_text(text: str | None) -> int | None:
-    if text is None:
-        return None
-    prefix = "search customer "
-    normalized = text.strip().lower()
-    if not normalized.startswith(prefix):
-        return None
-    raw_id = normalized.removeprefix(prefix).strip()
-    if not raw_id.isdigit():
-        return None
-    return int(raw_id)
+    return _numeric_id_after_prefix(text, "search customer ")
 
 
 def _status_update_for_text(text: str | None) -> tuple[int, SubscriptionStatus] | None:
@@ -67,10 +66,9 @@ def _status_update_for_text(text: str | None) -> tuple[int, SubscriptionStatus] 
         "reactivate customer ": SubscriptionStatus.ACTIVE,
     }
     for prefix, status in commands.items():
-        if normalized.startswith(prefix):
-            raw_id = normalized.removeprefix(prefix).strip()
-            if raw_id.isdigit():
-                return int(raw_id), status
+        user_id = _numeric_id_after_prefix(normalized, prefix)
+        if user_id is not None:
+            return user_id, status
     return None
 
 
@@ -171,6 +169,34 @@ async def handle_approve_order(message: Message) -> None:
     )
 
 
+@router.message(lambda m: _order_id_for_retry_text(m.text) is not None)
+async def handle_retry_provisioning_by_id(message: Message) -> None:
+    if await _deny_non_admin(message):
+        return
+
+    order_id = _order_id_for_retry_text(message.text)
+    if order_id is None:
+        return
+
+    settings = load_settings()
+    try:
+        order = await retry_order_provisioning(
+            session_factory=make_session_factory(settings),
+            order_id=order_id,
+            provisioner=ThreeXUIClient(settings=settings),
+            now=datetime.utcnow(),
+        )
+    except KeyError:
+        await message.answer(f"Order #{order_id} was not found.")
+        return
+
+    await message.answer(
+        f"Order #{order.id} provisioning retried.\n"
+        f"Status: {order.provisioning_status}\n"
+        f"Plan: {order.plan_code}"
+    )
+
+
 @router.message(lambda m: _telegram_id_for_customer_search_text(m.text) is not None)
 async def handle_search_customer_by_id(message: Message) -> None:
     if await _deny_non_admin(message):
@@ -223,7 +249,7 @@ async def handle_search_customer(message: Message) -> None:
 async def handle_retry_provisioning(message: Message) -> None:
     if await _deny_non_admin(message):
         return
-    await message.answer("Provisioning retry action is scaffolded.")
+    await message.answer("Reply with: Retry Provisioning <order_id>")
 
 
 @router.message(lambda m: m.text == "Resend Access")
