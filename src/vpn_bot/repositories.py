@@ -3,7 +3,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vpn_bot.db.models import CustomerRecord, OrderRecord, SubscriptionRecord
+from vpn_bot.db.models import AdminActionRecord, CustomerRecord, OrderRecord, SubscriptionRecord
 from vpn_bot.domain.enums import OrderStatus, PaymentStatus, ProvisioningStatus, SubscriptionStatus
 from vpn_bot.domain.models import Subscription
 
@@ -127,3 +127,21 @@ class VpnBotRepository:
         await self.session.commit()
         await self.session.refresh(subscription)
         return subscription
+
+    async def log_admin_action(
+        self,
+        admin_telegram_user_id: int,
+        action_type: str,
+        target_ref: str,
+        notes: str | None = None,
+    ) -> AdminActionRecord:
+        action = AdminActionRecord(
+            admin_telegram_user_id=admin_telegram_user_id,
+            action_type=action_type,
+            target_ref=target_ref,
+            notes=notes,
+        )
+        self.session.add(action)
+        await self.session.commit()
+        await self.session.refresh(action)
+        return action
