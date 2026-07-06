@@ -31,6 +31,12 @@ class VpnBotRepository:
         await self.session.refresh(customer)
         return customer
 
+    async def get_customer_by_telegram_user_id(self, telegram_user_id: int) -> CustomerRecord | None:
+        result = await self.session.execute(
+            select(CustomerRecord).where(CustomerRecord.telegram_user_id == telegram_user_id)
+        )
+        return result.scalar_one_or_none()
+
     async def create_order(self, customer_id: int, plan_code: str, notes: str | None = None) -> OrderRecord:
         order = OrderRecord(
             customer_id=customer_id,

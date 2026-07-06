@@ -5,7 +5,7 @@ from aiogram.types import Message
 
 from vpn_bot.bot.keyboards import admin_menu
 from vpn_bot.config import Settings, load_settings
-from vpn_bot.db.models import OrderRecord
+from vpn_bot.db.models import CustomerRecord, OrderRecord, SubscriptionRecord
 from vpn_bot.db.session import make_session_factory
 from vpn_bot.integrations.three_x_ui.client import ThreeXUIClient
 from vpn_bot.repositories import VpnBotRepository
@@ -42,6 +42,45 @@ def _order_id_for_approval_text(text: str | None) -> int | None:
     if not raw_id.isdigit():
         return None
     return int(raw_id)
+
+
+def _telegram_id_for_customer_search_text(text: str | None) -> int | None:
+    if text is None:
+        return None
+    prefix = "search customer "
+    normalized = text.strip().lower()
+    if not normalized.startswith(prefix):
+        return None
+    raw_id = normalized.removeprefix(prefix).strip()
+    if not raw_id.isdigit():
+        return None
+    return int(raw_id)
+
+
+def _format_customer_search_result(
+    customer: CustomerRecord | None,
+    subscription: SubscriptionRecord | None,
+) -> str:
+    if customer is None:
+        return "Customer not found."
+
+    lines = [
+        f"Customer: {customer.display_name}",
+        f"Telegram ID: {customer.telegram_user_id}",
+        f"Customer ID: {customer.id}",
+    ]
+    if subscription is None:
+        lines.append("No active subscription found.")
+    else:
+        lines.extend(
+            [
+                f"Plan: {subscription.plan_code}",
+                f"Usage: {subscription.used_gb} / {subscription.quota_gb} GB",
+                f"Expires: {subscription.expires_at:%Y-%m-%d}",
+                f"Access link: {subscription.subscription_link or 'Not delivered yet.'}",
+            ]
+        )
+    return "\n".join(lines)
 
 
 async def _deny_non_admin(message: Message) -> bool:
@@ -100,11 +139,30 @@ async def handle_approve_order(message: Message) -> None:
     )
 
 
+@router.message(lambda m: _telegram_id_for_customer_search_text(m.text) is not None)
+async def handle_search_customer_by_id(message: Message) -> None:
+    if await _deny_non_admin(message):
+        return
+
+    telegram_user_id = _telegram_id_for_customer_search_text(message.text)
+    if telegram_user_id is None:
+        return
+
+    settings = load_settings()
+    session_factory = make_session_factory(settings)
+    async with session_factory() as session:
+        repo = VpnBotRepository(session)
+        customer = await repo.get_customer_by_telegram_user_id(telegram_user_id)
+        subscription = await repo.get_active_subscription_for_telegram_user(telegram_user_id)
+
+    await message.answer(_format_customer_search_result(customer, subscription))
+
+
 @router.message(lambda m: m.text == "Search Customer")
 async def handle_search_customer(message: Message) -> None:
     if await _deny_non_admin(message):
         return
-    await message.answer("Customer search is scaffolded.")
+    await message.answer("Reply with: Search Customer <telegram_id>")
 
 
 @router.message(lambda m: m.text == "Retry Provisioning")
