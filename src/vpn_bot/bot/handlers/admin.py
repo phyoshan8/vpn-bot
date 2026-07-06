@@ -7,6 +7,7 @@ from vpn_bot.bot.keyboards import admin_menu
 from vpn_bot.config import Settings, load_settings
 from vpn_bot.db.models import CustomerRecord, OrderRecord, SubscriptionRecord
 from vpn_bot.db.session import make_session_factory
+from vpn_bot.domain.enums import SubscriptionStatus
 from vpn_bot.integrations.three_x_ui.client import ThreeXUIClient
 from vpn_bot.repositories import VpnBotRepository
 from vpn_bot.services.order_approval import approve_order_and_provision
@@ -57,6 +58,22 @@ def _telegram_id_for_customer_search_text(text: str | None) -> int | None:
     return int(raw_id)
 
 
+def _status_update_for_text(text: str | None) -> tuple[int, SubscriptionStatus] | None:
+    if text is None:
+        return None
+    normalized = text.strip().lower()
+    commands = {
+        "suspend customer ": SubscriptionStatus.SUSPENDED,
+        "reactivate customer ": SubscriptionStatus.ACTIVE,
+    }
+    for prefix, status in commands.items():
+        if normalized.startswith(prefix):
+            raw_id = normalized.removeprefix(prefix).strip()
+            if raw_id.isdigit():
+                return int(raw_id), status
+    return None
+
+
 def _format_customer_search_result(
     customer: CustomerRecord | None,
     subscription: SubscriptionRecord | None,
@@ -81,6 +98,21 @@ def _format_customer_search_result(
             ]
         )
     return "\n".join(lines)
+
+
+def _format_subscription_status_update(
+    telegram_user_id: int,
+    subscription: SubscriptionRecord | None,
+) -> str:
+    if subscription is None:
+        return f"No subscription found for customer {telegram_user_id}."
+    return "\n".join(
+        [
+            f"Customer {telegram_user_id} subscription updated.",
+            f"Plan: {subscription.plan_code}",
+            f"Status: {subscription.status}",
+        ]
+    )
 
 
 async def _deny_non_admin(message: Message) -> bool:
@@ -156,6 +188,28 @@ async def handle_search_customer_by_id(message: Message) -> None:
         subscription = await repo.get_active_subscription_for_telegram_user(telegram_user_id)
 
     await message.answer(_format_customer_search_result(customer, subscription))
+
+
+@router.message(lambda m: _status_update_for_text(m.text) is not None)
+async def handle_subscription_status_update(message: Message) -> None:
+    if await _deny_non_admin(message):
+        return
+
+    update = _status_update_for_text(message.text)
+    if update is None:
+        return
+    telegram_user_id, status = update
+
+    settings = load_settings()
+    session_factory = make_session_factory(settings)
+    async with session_factory() as session:
+        repo = VpnBotRepository(session)
+        subscription = await repo.update_subscription_status_for_telegram_user(
+            telegram_user_id=telegram_user_id,
+            status=status,
+        )
+
+    await message.answer(_format_subscription_status_update(telegram_user_id, subscription))
 
 
 @router.message(lambda m: m.text == "Search Customer")
