@@ -3,8 +3,9 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vpn_bot.db.models import CustomerRecord, OrderRecord
-from vpn_bot.domain.enums import OrderStatus, PaymentStatus, ProvisioningStatus
+from vpn_bot.db.models import CustomerRecord, OrderRecord, SubscriptionRecord
+from vpn_bot.domain.enums import OrderStatus, PaymentStatus, ProvisioningStatus, SubscriptionStatus
+from vpn_bot.domain.models import Subscription
 
 
 class VpnBotRepository:
@@ -51,3 +52,30 @@ class VpnBotRepository:
             .order_by(OrderRecord.created_at.asc(), OrderRecord.id.asc())
         )
         return list(result.scalars().all())
+
+    async def get_order(self, order_id: int) -> OrderRecord | None:
+        return await self.session.get(OrderRecord, order_id)
+
+    async def mark_order_provisioned(self, order: OrderRecord) -> OrderRecord:
+        order.payment_status = PaymentStatus.APPROVED.value
+        order.order_status = OrderStatus.ACTIVE.value
+        order.provisioning_status = ProvisioningStatus.PROVISIONED.value
+        await self.session.commit()
+        await self.session.refresh(order)
+        return order
+
+    async def create_subscription(self, subscription: Subscription) -> SubscriptionRecord:
+        record = SubscriptionRecord(
+            customer_id=subscription.customer_id,
+            plan_code=subscription.plan_code,
+            status=subscription.status.value if isinstance(subscription.status, SubscriptionStatus) else subscription.status,
+            quota_gb=subscription.quota_gb,
+            duration_days=subscription.duration_days,
+            used_gb=subscription.used_gb,
+            expires_at=subscription.expires_at,
+            subscription_link=subscription.subscription_link,
+        )
+        self.session.add(record)
+        await self.session.commit()
+        await self.session.refresh(record)
+        return record
