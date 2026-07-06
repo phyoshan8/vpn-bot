@@ -79,3 +79,13 @@ class VpnBotRepository:
         await self.session.commit()
         await self.session.refresh(record)
         return record
+
+    async def get_active_subscription_for_telegram_user(self, telegram_user_id: int) -> SubscriptionRecord | None:
+        result = await self.session.execute(
+            select(SubscriptionRecord)
+            .join(CustomerRecord, SubscriptionRecord.customer_id == CustomerRecord.id)
+            .where(CustomerRecord.telegram_user_id == telegram_user_id)
+            .where(SubscriptionRecord.status == SubscriptionStatus.ACTIVE.value)
+            .order_by(SubscriptionRecord.expires_at.desc(), SubscriptionRecord.id.desc())
+        )
+        return result.scalars().first()

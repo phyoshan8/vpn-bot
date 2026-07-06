@@ -4,7 +4,9 @@ from aiogram.types import Message
 
 from vpn_bot.bot.keyboards import main_menu
 from vpn_bot.config import load_settings
+from vpn_bot.db.models import SubscriptionRecord
 from vpn_bot.db.session import make_session_factory
+from vpn_bot.repositories import VpnBotRepository
 from vpn_bot.services.orders import create_purchase_order
 from vpn_bot.services.plans import get_all_plans
 
@@ -20,6 +22,23 @@ def _plan_code_for_purchase_text(text: str | None) -> str | None:
     if text is None:
         return None
     return PURCHASE_TEXT_TO_PLAN_CODE.get(text)
+
+
+def _format_account_text(subscription: SubscriptionRecord | None) -> str:
+    if subscription is None:
+        return "No active subscription found. Use View Plans to start a purchase."
+
+    link = subscription.subscription_link or "Not delivered yet. Please contact support."
+    return "\n".join(
+        [
+            "My Account",
+            f"Plan: {subscription.plan_code}",
+            f"Usage: {subscription.used_gb} / {subscription.quota_gb} GB",
+            f"Expires: {subscription.expires_at:%Y-%m-%d}",
+            "Subscription link:",
+            link,
+        ]
+    )
 
 
 @router.message(CommandStart())
@@ -69,9 +88,17 @@ async def handle_purchase_plan(message: Message) -> None:
 
 @router.message(lambda m: m.text == "My Account")
 async def handle_my_account(message: Message) -> None:
-    await message.answer(
-        "My Account is scaffolded. It will show your plan, expiry, usage, and resend-access actions once the customer data flow is connected."
-    )
+    if message.from_user is None:
+        await message.answer("I could not identify your Telegram account. Please try /start again.")
+        return
+
+    settings = load_settings()
+    session_factory = make_session_factory(settings)
+    async with session_factory() as session:
+        repo = VpnBotRepository(session)
+        subscription = await repo.get_active_subscription_for_telegram_user(message.from_user.id)
+
+    await message.answer(_format_account_text(subscription))
 
 
 @router.message(lambda m: m.text == "Help")
