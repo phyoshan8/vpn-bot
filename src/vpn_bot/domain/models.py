@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Optional
 
 from .enums import OrderStatus, PaymentStatus, ProvisioningStatus, SubscriptionStatus
 
@@ -13,13 +12,28 @@ class Plan:
     name: str
     duration_days: int
     quota_gb: int
+    price_minor: int = 0
+    currency: str = "MMK"
+    name_my: str = ""
     is_trial: bool = False
 
 
-TRIAL_PLAN = Plan(code="trial_5gb_3d", name="Free Trial", duration_days=3, quota_gb=5, is_trial=True)
+TRIAL_PLAN = Plan(
+    code="trial_5gb_3d", name="Free Trial", name_my="အခမဲ့စမ်းသပ်ရန်", duration_days=3, quota_gb=5, is_trial=True
+)
+PREMIUM_PLAN = Plan(
+    code="30d_50gb",
+    name="30 Days / 50 GB",
+    name_my="၃၀ ရက် / 50 GB",
+    duration_days=30,
+    quota_gb=50,
+    price_minor=3000,
+)
+# Kept as import-compatible legacy examples. They are not shown in the default catalog.
 PLAN_80 = Plan(code="30d_80gb", name="30 Days / 80 GB", duration_days=30, quota_gb=80)
 PLAN_120 = Plan(code="30d_120gb", name="30 Days / 120 GB", duration_days=30, quota_gb=120)
-DEFAULT_PLANS = [TRIAL_PLAN, PLAN_80, PLAN_120]
+DEFAULT_PLANS = [TRIAL_PLAN, PREMIUM_PLAN]
+ALL_KNOWN_PLANS = [*DEFAULT_PLANS, PLAN_80, PLAN_120]
 
 
 @dataclass(slots=True)
@@ -62,4 +76,4 @@ class Order:
     order_status: OrderStatus = OrderStatus.PENDING_PAYMENT
     payment_status: PaymentStatus = PaymentStatus.PENDING
     provisioning_status: ProvisioningStatus = ProvisioningStatus.NOT_STARTED
-    notes: Optional[str] = None
+    notes: str | None = None

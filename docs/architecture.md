@@ -24,8 +24,9 @@ Backend / Business Logic
 
 Admin
    |
-   v
-Telegram Admin Flows
+   +--> Telegram Admin Flows
+   |
+   +--> Authenticated Web Mini App
    |
    v
 Backend / Business Logic
@@ -59,7 +60,7 @@ Owns:
 - suspend/reactivate actions
 - override actions for renewal/recovery
 
-This is the primary operator control surface.
+This remains an operator control surface alongside the authenticated admin web app.
 
 ### 3. Backend / business logic layer
 Owns:

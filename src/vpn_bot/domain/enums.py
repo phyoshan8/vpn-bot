@@ -1,7 +1,7 @@
-from enum import Enum
+from enum import StrEnum
 
 
-class OrderStatus(str, Enum):
+class OrderStatus(StrEnum):
     PENDING_PAYMENT = "pending_payment"
     PAYMENT_REVIEW = "payment_review"
     PAYMENT_APPROVED = "payment_approved"
@@ -12,21 +12,21 @@ class OrderStatus(str, Enum):
     CANCELLED = "cancelled"
 
 
-class PaymentStatus(str, Enum):
+class PaymentStatus(StrEnum):
     PENDING = "pending"
     UNDER_REVIEW = "under_review"
     APPROVED = "approved"
     REJECTED = "rejected"
 
 
-class ProvisioningStatus(str, Enum):
+class ProvisioningStatus(StrEnum):
     NOT_STARTED = "not_started"
     RETRYING = "retrying"
     PROVISIONED = "provisioned"
     FAILED = "failed"
 
 
-class SubscriptionStatus(str, Enum):
+class SubscriptionStatus(StrEnum):
     TRIAL = "trial"
     ACTIVE = "active"
     SUSPENDED = "suspended"

@@ -12,13 +12,22 @@ dependencies = [
   "aiogram>=3.13,<4",
   "SQLAlchemy>=2.0,<3",
   "aiosqlite>=0.20,<1",
+  "httpx>=0.28,<1",
+  "aiohttp>=3.10,<4",
+  "alembic>=1.14,<2",
+  "python-dotenv>=1.0,<2",
 ]
 
 [project.optional-dependencies]
 dev = [
   "pytest>=8,<9",
   "pytest-asyncio>=0.23,<1",
+  "pytest-cov>=5,<7",
+  "ruff>=0.8,<1",
 ]
+
+[project.scripts]
+vpn-bot = "vpn_bot.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
@@ -26,6 +35,16 @@ package-dir = {"" = "src"}
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+vpn_bot = ["web/static/*"]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]

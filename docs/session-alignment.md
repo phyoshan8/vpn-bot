@@ -12,10 +12,9 @@ This file is the anti-drift anchor for the project. It summarizes what has alrea
 - The target delivery model is **one subscription link** that shows **multiple server options** inside the client app.
 - Customer quota is **shared across all servers** under the same active subscription.
 
-### Initial plans
+### Default plans
 - **Free trial:** 5 GB for 3 days
-- **Paid plan A:** 30 days with 80 GB
-- **Paid plan B:** 30 days with 120 GB
+- **Premium:** 30 days with 50 GB for 3,000 MMK
 
 ### Subscription lifecycle
 - Renewal should **extend the same existing subscription/account**.
@@ -26,7 +25,7 @@ This file is the anti-drift anchor for the project. It summarizes what has alrea
 
 ### Admin and customer surfaces
 - Customer interface is a **Telegram bot**.
-- Admin also operates via **Telegram bot/admin flows**.
+- Admin operates via **Telegram bot/admin flows and an authenticated web Mini App**.
 - 3x-ui is used behind the scenes for provisioning and node/client control, not as the primary daily business UI.
 
 ### Payment and provisioning policy
@@ -54,21 +53,12 @@ This file is the anti-drift anchor for the project. It summarizes what has alrea
    - warn first
    - auto-suspend all linked access at hard limit
 
-## Scope boundaries for the next phase
+## Current implementation boundary
 
-### In scope now
-- planning pack
-- product rules
-- architecture and organizational structure
-- task slicing
-- git workflow
-
-### Explicitly not in scope yet
-- live coding
-- final 3x-ui API wrapper implementation
-- final Dinger integration implementation
-- production deployment
-- end-to-end testing against real infrastructure
+- Core bot, database, mock provisioning, admin API/Mini App and tests are implemented.
+- Real 3x-ui compatibility remains integration-gated until tested against a disposable matching panel.
+- Automatic payment-provider integration is deferred; screenshot review remains the supported flow.
+- This public repository does not modify or deploy to an existing live bot automatically.
 
 ## Deferred technical unknowns
 - exact 3x-ui API endpoints and payloads from the deployed panel
@@ -78,7 +68,7 @@ This file is the anti-drift anchor for the project. It summarizes what has alrea
 
 ## Guardrails
 - Do not change the product into a direct-config-per-server UX unless explicitly re-decided.
-- Do not switch admin away from Telegram unless explicitly re-decided.
+- Keep Telegram admin actions available even when the web Mini App is used.
 - Do not expand MVP into custom client-app development.
 - Do not introduce fully automatic payment trust before manual-first flows are validated.
 

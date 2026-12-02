@@ -1,0 +1,434 @@
+from __future__ import annotations
+
+import base64
+import json
+import secrets
+from datetime import datetime
+from pathlib import Path
+
+from aiogram import Bot, Dispatcher
+from aiogram.types import Update
+from aiohttp import web
+from sqlalchemy import func, select
+
+from vpn_bot.config import Settings
+from vpn_bot.db.models import (
+    AdminActionRecord,
+    CustomerRecord,
+    NodeAccessRecord,
+    OrderRecord,
+    PaymentMethodRecord,
+    SubscriptionRecord,
+)
+from vpn_bot.db.session import make_session_factory
+from vpn_bot.domain.enums import PaymentStatus, SubscriptionStatus
+from vpn_bot.integrations.factory import build_provisioner
+from vpn_bot.repositories import VpnBotRepository
+from vpn_bot.services.order_approval import approve_order_and_provision
+from vpn_bot.services.payment_rejection import reject_order_payment
+from vpn_bot.web.auth import authenticated_admin
+
+WEB_ROOT = Path(__file__).with_name("static")
+
+
+def _json(payload: dict | list, status: int = 200) -> web.Response:
+    return web.json_response(payload, status=status)
+
+
+@web.middleware
+async def admin_auth_middleware(request: web.Request, handler):
+    if not request.path.startswith("/admin-api/") or request.path == "/admin-api/health":
+        return await handler(request)
+    settings: Settings = request.app["settings"]
+    admin_id = authenticated_admin(request.headers.get("Authorization", ""), settings)
+    if admin_id is None:
+        return _json({"ok": False, "error": "unauthorized"}, 401)
+    request["admin_id"] = admin_id
+    return await handler(request)
+
+
+async def webhook(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    if not settings.webhook_secret or request.headers.get("X-Telegram-Bot-Api-Secret-Token") != settings.webhook_secret:
+        raise web.HTTPForbidden()
+    try:
+        update = Update.model_validate(await request.json())
+    except (ValueError, json.JSONDecodeError):
+        raise web.HTTPBadRequest() from None
+    session_factory = make_session_factory(settings)
+    async with session_factory() as session:
+        if not await VpnBotRepository(session).mark_update_processed(update.update_id):
+            return web.Response(text="duplicate")
+    await request.app["dispatcher"].feed_update(request.app["bot"], update)
+    return web.Response(text="ok")
+
+
+async def health(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    return _json({"ok": True, "database": True, "provisioner": settings.provisioner, "mode": settings.update_mode})
+
+
+async def summary(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    async with make_session_factory(settings)() as session:
+        pending = await session.scalar(
+            select(func.count())
+            .select_from(OrderRecord)
+            .where(OrderRecord.payment_status == PaymentStatus.UNDER_REVIEW.value)
+        )
+        customers = await session.scalar(select(func.count()).select_from(CustomerRecord))
+        active = await session.scalar(
+            select(func.count())
+            .select_from(SubscriptionRecord)
+            .where(SubscriptionRecord.status == SubscriptionStatus.ACTIVE.value)
+        )
+        return _json(
+            {"ok": True, "pending_payments": pending or 0, "customers": customers or 0, "active_clients": active or 0}
+        )
+
+
+def _order_payload(order: OrderRecord) -> dict:
+    return {
+        "id": order.id,
+        "customer_id": order.customer_id,
+        "plan_code": order.plan_code,
+        "order_status": order.order_status,
+        "payment_status": order.payment_status,
+        "provisioning_status": order.provisioning_status,
+        "delivery_status": order.delivery_status,
+        "has_screenshot": bool(order.payment_screenshot_file_id),
+        "created_at": order.created_at.isoformat(),
+    }
+
+
+async def orders(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    async with make_session_factory(settings)() as session:
+        rows = await VpnBotRepository(session).list_orders()
+        return _json({"ok": True, "orders": [_order_payload(row) for row in rows]})
+
+
+async def customers(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    async with make_session_factory(settings)() as session:
+        rows = await VpnBotRepository(session).list_customers()
+        return _json(
+            {
+                "ok": True,
+                "customers": [
+                    {
+                        "id": row.id,
+                        "telegram_user_id": row.telegram_user_id,
+                        "username": row.username,
+                        "display_name": row.display_name,
+                        "locale": row.locale,
+                        "trial_used": row.trial_used,
+                    }
+                    for row in rows
+                ],
+            }
+        )
+
+
+async def clients(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    async with make_session_factory(settings)() as session:
+        rows = await VpnBotRepository(session).list_subscriptions()
+        return _json(
+            {
+                "ok": True,
+                "clients": [
+                    {
+                        "id": row.id,
+                        "customer_id": row.customer_id,
+                        "plan_code": row.plan_code,
+                        "status": row.status,
+                        "used_gb": row.used_gb,
+                        "quota_gb": row.quota_gb,
+                        "expires_at": row.expires_at.isoformat(),
+                    }
+                    for row in rows
+                ],
+            }
+        )
+
+
+async def actions(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    async with make_session_factory(settings)() as session:
+        result = await session.execute(select(AdminActionRecord).order_by(AdminActionRecord.id.desc()).limit(200))
+        rows = result.scalars().all()
+        return _json(
+            {
+                "ok": True,
+                "actions": [
+                    {
+                        "id": row.id,
+                        "admin_id": row.admin_telegram_user_id,
+                        "action": row.action_type,
+                        "target": row.target_ref,
+                        "notes": row.notes,
+                        "created_at": row.created_at.isoformat(),
+                    }
+                    for row in rows
+                ],
+            }
+        )
+
+
+async def payment_methods(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    async with make_session_factory(settings)() as session:
+        rows = await VpnBotRepository(session).list_payment_methods(include_disabled=True)
+        return _json(
+            {
+                "ok": True,
+                "payment_methods": [
+                    {
+                        "id": row.id,
+                        "code": row.code,
+                        "display_name": row.display_name,
+                        "account_name": row.account_name,
+                        "account_number": row.account_number,
+                        "enabled": row.enabled,
+                        "sort_order": row.sort_order,
+                    }
+                    for row in rows
+                ],
+            }
+        )
+
+
+async def create_payment_method(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    body = await request.json()
+    required = [str(body.get(key, "")).strip() for key in ("display_name", "account_name", "account_number")]
+    if not all(required):
+        return _json({"ok": False, "error": "required_fields_missing"}, 400)
+    async with make_session_factory(settings)() as session:
+        record = PaymentMethodRecord(
+            code=str(body.get("code") or f"custom-{secrets.token_hex(4)}")[:80],
+            display_name=required[0][:120],
+            account_name=required[1][:255],
+            account_number=required[2][:120],
+            instructions_my=str(body.get("instructions_my", ""))[:1000],
+            instructions_en=str(body.get("instructions_en", ""))[:1000],
+            enabled=True,
+            sort_order=int(body.get("sort_order", 100)),
+        )
+        session.add(record)
+        await session.commit()
+        await session.refresh(record)
+        await VpnBotRepository(session).log_admin_action(request["admin_id"], "create", f"payment:{record.id}")
+    return _json({"ok": True, "id": record.id}, 201)
+
+
+async def update_payment_method(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    method_id = int(request.match_info["method_id"])
+    body = await request.json()
+    async with make_session_factory(settings)() as session:
+        record = await session.get(PaymentMethodRecord, method_id)
+        if record is None or record.deleted_at is not None:
+            return _json({"ok": False, "error": "payment_method_not_found"}, 404)
+        for key, limit in (
+            ("display_name", 120),
+            ("account_name", 255),
+            ("account_number", 120),
+            ("instructions_my", 1000),
+            ("instructions_en", 1000),
+        ):
+            if key in body:
+                setattr(record, key, str(body[key]).strip()[:limit])
+        if "enabled" in body:
+            record.enabled = bool(body["enabled"])
+        if "sort_order" in body:
+            record.sort_order = int(body["sort_order"])
+        if body.get("remove"):
+            record.enabled = False
+            record.deleted_at = datetime.utcnow()
+        await session.commit()
+        await VpnBotRepository(session).log_admin_action(request["admin_id"], "update", f"payment:{method_id}")
+    return _json({"ok": True})
+
+
+async def set_client_status(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    subscription_id = int(request.match_info["subscription_id"])
+    enabled = request.match_info["action"] == "enable"
+    async with make_session_factory(settings)() as session:
+        subscription = await session.get(SubscriptionRecord, subscription_id)
+        if subscription is None:
+            return _json({"ok": False, "error": "subscription_not_found"}, 404)
+        nodes = (
+            (await session.execute(select(NodeAccessRecord).where(NodeAccessRecord.subscription_id == subscription_id)))
+            .scalars()
+            .all()
+        )
+        try:
+            await build_provisioner(settings).set_subscription_enabled(
+                [node.remote_client_id for node in nodes if node.remote_client_id], enabled
+            )
+        except Exception as exc:
+            return _json({"ok": False, "error": "provisioner_update_failed", "detail": str(exc)[:200]}, 409)
+        subscription.status = SubscriptionStatus.ACTIVE.value if enabled else SubscriptionStatus.SUSPENDED.value
+        subscription.disable_reason = None if enabled else "admin"
+        for node in nodes:
+            node.enabled = enabled
+        await session.commit()
+        await VpnBotRepository(session).log_admin_action(
+            request["admin_id"], "enable" if enabled else "disable", f"subscription:{subscription_id}"
+        )
+    return _json({"ok": True})
+
+
+async def payment_screenshot(request: web.Request) -> web.StreamResponse:
+    settings: Settings = request.app["settings"]
+    order_id = int(request.match_info["order_id"])
+    async with make_session_factory(settings)() as session:
+        order = await session.get(OrderRecord, order_id)
+    if order is None or not order.payment_screenshot_file_id:
+        raise web.HTTPNotFound()
+    telegram_file = await request.app["bot"].get_file(order.payment_screenshot_file_id)
+    data = await request.app["bot"].download_file(telegram_file.file_path)
+    return web.Response(body=data.read(), content_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
+
+
+async def _deliver_order(request: web.Request, order_id: int) -> bool:
+    settings: Settings = request.app["settings"]
+    async with make_session_factory(settings)() as session:
+        repo = VpnBotRepository(session)
+        order = await repo.get_order(order_id)
+        if order is None or order.subscription_id is None:
+            return False
+        customer = await repo.get_customer(order.customer_id)
+        subscription = await repo.get_subscription(order.subscription_id)
+        if customer is None or subscription is None or not subscription.subscription_link:
+            return False
+        delivery_text = (
+            "✅ <b>VPN package activated</b>\n\n"
+            f"📦 {subscription.plan_code}\n"
+            f"📊 {subscription.quota_gb} GB\n"
+            f"⏳ {subscription.duration_days} days\n\n"
+            f"<code>{subscription.subscription_link}</code>"
+        )
+        try:
+            await request.app["bot"].send_message(customer.telegram_user_id, delivery_text)
+        except Exception as exc:
+            order.delivery_status = "failed"
+            order.delivery_error = str(exc)[:500]
+            delivered = False
+        else:
+            order.delivery_status = "delivered"
+            order.delivery_error = None
+            delivered = True
+        order.delivery_attempts += 1
+        await session.commit()
+        return delivered
+
+
+async def approve_order(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    order_id = int(request.match_info["order_id"])
+    try:
+        order = await approve_order_and_provision(
+            make_session_factory(settings),
+            order_id,
+            build_provisioner(settings),
+            datetime.utcnow(),
+            settings.default_node_codes,
+            settings.public_base_url,
+        )
+    except KeyError:
+        return _json({"ok": False, "error": "order_not_found"}, 404)
+    if order.provisioning_status != "provisioned" or not order.subscription_id:
+        return _json({"ok": False, "error": "provisioning_failed_or_pending", "order": _order_payload(order)}, 409)
+    delivered = await _deliver_order(request, order_id)
+    async with make_session_factory(settings)() as session:
+        repo = VpnBotRepository(session)
+        await repo.log_admin_action(request["admin_id"], "approve", f"order:{order_id}")
+    return _json({"ok": True, "delivered": delivered, "order": _order_payload(order)})
+
+
+async def resend_order(request: web.Request) -> web.Response:
+    order_id = int(request.match_info["order_id"])
+    delivered = await _deliver_order(request, order_id)
+    if not delivered:
+        return _json({"ok": False, "error": "delivery_failed"}, 409)
+    settings: Settings = request.app["settings"]
+    async with make_session_factory(settings)() as session:
+        await VpnBotRepository(session).log_admin_action(request["admin_id"], "resend", f"order:{order_id}")
+    return _json({"ok": True, "delivered": True})
+
+
+async def reject_order(request: web.Request) -> web.Response:
+    settings: Settings = request.app["settings"]
+    order_id = int(request.match_info["order_id"])
+    body = await request.json() if request.can_read_body else {}
+    try:
+        order = await reject_order_payment(
+            make_session_factory(settings), order_id, str(body.get("reason", "Rejected by admin"))[:500]
+        )
+    except KeyError:
+        return _json({"ok": False, "error": "order_not_found"}, 404)
+    async with make_session_factory(settings)() as session:
+        repo = VpnBotRepository(session)
+        customer = await repo.get_customer(order.customer_id)
+        if customer:
+            await request.app["bot"].send_message(
+                customer.telegram_user_id,
+                f"❌ Order #{order_id} was rejected. Please contact support if this is unexpected.",
+            )
+        await repo.log_admin_action(request["admin_id"], "reject", f"order:{order_id}")
+    return _json({"ok": True, "order": _order_payload(order)})
+
+
+async def subscription_feed(request: web.Request) -> web.Response:
+    token = request.match_info["token"]
+    settings: Settings = request.app["settings"]
+    async with make_session_factory(settings)() as session:
+        subscription = await VpnBotRepository(session).get_subscription_by_access_token(token)
+        if subscription is None or subscription.status not in {
+            SubscriptionStatus.ACTIVE.value,
+            SubscriptionStatus.TRIAL.value,
+        }:
+            raise web.HTTPNotFound()
+        result = await session.execute(
+            select(NodeAccessRecord)
+            .where(NodeAccessRecord.subscription_id == subscription.id, NodeAccessRecord.enabled.is_(True))
+            .order_by(NodeAccessRecord.id)
+        )
+        configs = [row.config_uri for row in result.scalars().all() if row.config_uri]
+    encoded = base64.b64encode("\n".join(configs).encode()).decode()
+    return web.Response(text=encoded, content_type="text/plain", headers={"Cache-Control": "no-store"})
+
+
+async def admin_index(request: web.Request) -> web.FileResponse:
+    return web.FileResponse(WEB_ROOT / "index.html")
+
+
+def create_web_app(settings: Settings, bot: Bot, dispatcher: Dispatcher) -> web.Application:
+    app = web.Application(middlewares=[admin_auth_middleware], client_max_size=2 * 1024 * 1024)
+    app["settings"] = settings
+    app["bot"] = bot
+    app["dispatcher"] = dispatcher
+    app.router.add_post("/telegram/webhook", webhook)
+    app.router.add_get("/sub/{token}", subscription_feed)
+    app.router.add_get("/admin-api/health", health)
+    app.router.add_get("/admin-api/summary", summary)
+    app.router.add_get("/admin-api/orders", orders)
+    app.router.add_get("/admin-api/customers", customers)
+    app.router.add_get("/admin-api/clients", clients)
+    app.router.add_get("/admin-api/actions", actions)
+    app.router.add_get("/admin-api/payment-methods", payment_methods)
+    app.router.add_post("/admin-api/payment-methods", create_payment_method)
+    app.router.add_patch("/admin-api/payment-methods/{method_id}", update_payment_method)
+    app.router.add_post("/admin-api/orders/{order_id}/approve", approve_order)
+    app.router.add_post("/admin-api/orders/{order_id}/reject", reject_order)
+    app.router.add_post("/admin-api/orders/{order_id}/resend", resend_order)
+    app.router.add_get("/admin-api/orders/{order_id}/screenshot", payment_screenshot)
+    app.router.add_post("/admin-api/clients/{subscription_id}/{action:enable|disable}", set_client_status)
+    app.router.add_get("/admin", admin_index)
+    app.router.add_get("/admin/", admin_index)
+    app.router.add_static("/admin/static", WEB_ROOT, show_index=False)
+    return app

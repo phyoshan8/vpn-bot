@@ -12,6 +12,8 @@ async def create_purchase_order(
     telegram_user_id: int,
     display_name: str,
     plan_code: str,
+    username: str | None = None,
+    default_locale: str = "my",
 ) -> OrderRecord:
     find_plan(plan_code)
     async with session_factory() as session:
@@ -19,5 +21,7 @@ async def create_purchase_order(
         customer = await repo.get_or_create_customer(
             telegram_user_id=telegram_user_id,
             display_name=display_name,
+            username=username,
+            default_locale=default_locale,
         )
         return await repo.create_order(customer_id=customer.id, plan_code=plan_code)

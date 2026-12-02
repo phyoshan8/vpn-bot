@@ -15,9 +15,9 @@ def test_format_account_text_includes_usage_expiry_and_link():
 
     text = _format_account_text(subscription)
 
-    assert "Plan: 30d_80gb" in text
-    assert "Usage: 10 / 80 GB" in text
-    assert "Expires: 2026-01-31" in text
+    assert "Plan: <b>30d_80gb</b>" in text
+    assert "Usage: <b>10 / 80 GB</b>" in text
+    assert "Expires: <b>2026-01-31</b>" in text
     assert "mock-subscription://customer-1/30d_80gb" in text
 
 

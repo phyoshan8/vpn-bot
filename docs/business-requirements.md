@@ -25,10 +25,9 @@ Build a Telegram-driven VPN sales and subscription management system that sells 
 - The system should avoid forcing customers to import several separate configs in the intended final UX.
 
 ### 3. Plan catalog
-The initial plan set is:
+The default seeded plan set is:
 - **Free trial:** 5 GB for 3 days
-- **Paid plan A:** 30 days with 80 GB
-- **Paid plan B:** 30 days with 120 GB
+- **Premium:** 30 days with 50 GB for 3,000 MMK
 
 ### 4. Limit rules
 - Paid plans are constrained by **both time and data**.
@@ -48,7 +47,7 @@ The initial plan set is:
 ## Admin/business requirements
 
 ### 7. Admin operating model
-- Admin operates primarily through **Telegram admin flows**.
+- Admin operates through **Telegram admin flows and an authenticated web Mini App**.
 - Admin must be able to:
   - review pending orders/payments
   - approve payment manually

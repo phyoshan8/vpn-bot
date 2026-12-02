@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="my">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>VPN Bot Admin</title>
+  <link rel="stylesheet" href="/admin/static/styles.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <header><div><span class="eyebrow">VPN BOT</span><h1>Admin Dashboard</h1></div><button id="refresh" class="icon" aria-label="Refresh">↻</button></header>
+  <main>
+    <section id="overview" class="view active">
+      <div id="summary" class="cards"></div>
+      <div class="panel"><div class="panel-title"><h2>Pending orders</h2><button data-go="orders">အားလုံးကြည့်ရန်</button></div><div id="pending-preview"></div></div>
+    </section>
+    <section id="orders" class="view"><div class="panel"><h2>Orders</h2><div id="orders-list"></div></div></section>
+    <section id="customers" class="view"><div class="panel"><h2>Customers</h2><div id="customers-list"></div></div></section>
+    <section id="clients" class="view"><div class="panel"><h2>Clients</h2><div id="clients-list"></div></div></section>
+    <section id="settings" class="view"><div class="panel"><h2>Payment methods</h2><div id="payment-list"></div></div><div class="panel"><h2>Audit log</h2><div id="actions-list"></div></div></section>
+  </main>
+  <nav>
+    <button class="active" data-go="overview">⌂<span>Home</span></button>
+    <button data-go="orders">▤<span>Orders</span></button>
+    <button data-go="customers">◎<span>Customers</span></button>
+    <button data-go="clients">◉<span>Clients</span></button>
+    <button data-go="settings">⚙<span>Settings</span></button>
+  </nav>
+  <div id="toast" role="status"></div>
+  <script src="/admin/static/app.js"></script>
+</body>
+</html>

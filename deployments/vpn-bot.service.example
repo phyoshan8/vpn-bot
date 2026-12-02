@@ -1,0 +1,22 @@
+[Unit]
+Description=VPN Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vpn-bot
+Group=vpn-bot
+WorkingDirectory=/opt/vpn-bot
+EnvironmentFile=/etc/vpn-bot.env
+ExecStart=/opt/vpn-bot/.venv/bin/vpn-bot run --mode webhook
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/vpn-bot
+
+[Install]
+WantedBy=multi-user.target

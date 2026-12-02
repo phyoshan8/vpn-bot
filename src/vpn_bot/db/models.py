@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from datetime import datetime
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from vpn_bot.db.base import Base
@@ -13,7 +14,41 @@ class CustomerRecord(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     telegram_user_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
     display_name: Mapped[str] = mapped_column(String(255))
+    username: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    locale: Mapped[str] = mapped_column(String(8), default="my")
+    trial_used: Mapped[bool] = mapped_column(Boolean, default=False)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class PlanRecord(Base):
+    __tablename__ = "plans"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    name_my: Mapped[str] = mapped_column(String(255))
+    name_en: Mapped[str] = mapped_column(String(255))
+    duration_days: Mapped[int] = mapped_column(Integer)
+    quota_gb: Mapped[int] = mapped_column(Integer)
+    price_minor: Mapped[int] = mapped_column(Integer, default=0)
+    currency: Mapped[str] = mapped_column(String(12), default="MMK")
+    is_trial: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class PaymentMethodRecord(Base):
+    __tablename__ = "payment_methods"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(120))
+    account_name: Mapped[str] = mapped_column(String(255))
+    account_number: Mapped[str] = mapped_column(String(120))
+    instructions_my: Mapped[str] = mapped_column(Text, default="")
+    instructions_en: Mapped[str] = mapped_column(Text, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class OrderRecord(Base):
@@ -25,6 +60,16 @@ class OrderRecord(Base):
     order_status: Mapped[str] = mapped_column(String(50), index=True)
     payment_status: Mapped[str] = mapped_column(String(50), index=True)
     provisioning_status: Mapped[str] = mapped_column(String(50), index=True)
+    operation: Mapped[str] = mapped_column(String(30), default="new")
+    subscription_id: Mapped[int | None] = mapped_column(ForeignKey("subscriptions.id"), nullable=True, index=True)
+    payment_method_id: Mapped[int | None] = mapped_column(ForeignKey("payment_methods.id"), nullable=True)
+    payment_screenshot_file_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    approval_started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    delivery_status: Mapped[str] = mapped_column(String(30), default="pending", index=True)
+    delivery_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    delivery_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    delivery_next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
@@ -41,6 +86,11 @@ class SubscriptionRecord(Base):
     used_gb: Mapped[int] = mapped_column(Integer, default=0)
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     subscription_link: Mapped[str | None] = mapped_column(Text, nullable=True)
+    access_token: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True, index=True)
+    cycle: Mapped[int] = mapped_column(Integer, default=1)
+    disable_reason: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
 class NodeAccessRecord(Base):
@@ -51,6 +101,40 @@ class NodeAccessRecord(Base):
     node_code: Mapped[str] = mapped_column(String(100), index=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     remote_client_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    config_uri: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (UniqueConstraint("subscription_id", "node_code", name="uq_subscription_node"),)
+
+
+class SubscriptionNotificationRecord(Base):
+    __tablename__ = "subscription_notifications"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    subscription_id: Mapped[int] = mapped_column(ForeignKey("subscriptions.id"), index=True)
+    cycle: Mapped[int] = mapped_column(Integer)
+    event_key: Mapped[str] = mapped_column(String(80))
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (UniqueConstraint("subscription_id", "cycle", "event_key", name="uq_subscription_notification"),)
+
+
+class ProcessedUpdateRecord(Base):
+    __tablename__ = "processed_updates"
+
+    update_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    processed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class SupportSessionRecord(Base):
+    __tablename__ = "support_sessions"
+
+    telegram_user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    issue: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    platform: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    client_app: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    operator: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    step: Mapped[str] = mapped_column(String(40), default="issue")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
 class AdminActionRecord(Base):

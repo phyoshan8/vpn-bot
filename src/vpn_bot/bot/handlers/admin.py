@@ -1,14 +1,14 @@
 from datetime import datetime
 
-from aiogram import Router
-from aiogram.types import Message
+from aiogram import F, Router
+from aiogram.types import CallbackQuery, Message
 
 from vpn_bot.bot.keyboards import admin_menu
 from vpn_bot.config import Settings, load_settings
 from vpn_bot.db.models import CustomerRecord, OrderRecord, SubscriptionRecord
 from vpn_bot.db.session import make_session_factory
 from vpn_bot.domain.enums import SubscriptionStatus
-from vpn_bot.integrations.three_x_ui.client import ThreeXUIClient
+from vpn_bot.integrations.factory import build_provisioner
 from vpn_bot.repositories import VpnBotRepository
 from vpn_bot.services.order_approval import approve_order_and_provision
 from vpn_bot.services.payment_rejection import reject_order_payment
@@ -125,6 +125,44 @@ async def _deny_non_admin(message: Message) -> bool:
     return True
 
 
+async def _deliver_approved_order(bot, settings: Settings, order: OrderRecord) -> bool:
+    if not order.subscription_id:
+        return False
+    session_factory = make_session_factory(settings)
+    async with session_factory() as session:
+        repo = VpnBotRepository(session)
+        stored_order = await repo.get_order(order.id)
+        if stored_order is None or stored_order.subscription_id is None:
+            return False
+        customer = await repo.get_customer(stored_order.customer_id)
+        subscription = await repo.get_subscription(stored_order.subscription_id)
+        if customer is None or subscription is None or not subscription.subscription_link:
+            return False
+        try:
+            delivery_text = (
+                "✅ <b>VPN package activated</b>\n\n"
+                f"📦 {subscription.plan_code}\n"
+                f"📊 {subscription.quota_gb} GB\n"
+                f"⏳ {subscription.duration_days} days\n\n"
+                f"<code>{subscription.subscription_link}</code>"
+            )
+            await bot.send_message(
+                customer.telegram_user_id,
+                delivery_text,
+            )
+        except Exception as exc:
+            stored_order.delivery_status = "failed"
+            stored_order.delivery_attempts += 1
+            stored_order.delivery_error = str(exc)[:500]
+            await session.commit()
+            return False
+        stored_order.delivery_status = "delivered"
+        stored_order.delivery_attempts += 1
+        stored_order.delivery_error = None
+        await session.commit()
+        return True
+
+
 @router.message(lambda m: m.text == "/admin")
 async def handle_admin(message: Message) -> None:
     if await _deny_non_admin(message):
@@ -160,18 +198,56 @@ async def handle_approve_order(message: Message) -> None:
         order = await approve_order_and_provision(
             session_factory=make_session_factory(settings),
             order_id=order_id,
-            provisioner=ThreeXUIClient(settings=settings),
+            provisioner=build_provisioner(settings),
             now=datetime.utcnow(),
+            node_codes=settings.default_node_codes,
+            public_base_url=settings.public_base_url,
         )
     except KeyError:
         await message.answer(f"Order #{order_id} was not found.")
         return
 
+    delivered = await _deliver_approved_order(message.bot, settings, order)
+
     await message.answer(
         f"Order #{order.id} approved and provisioned.\n"
         f"Customer: {order.customer_id}\n"
-        f"Plan: {order.plan_code}"
+        f"Plan: {order.plan_code}\n"
+        f"Delivery: {'sent' if delivered else 'pending'}"
     )
+
+
+@router.callback_query(F.data.startswith("admin:"))
+async def handle_admin_action_callback(query: CallbackQuery) -> None:
+    settings = load_settings()
+    if query.from_user.id not in settings.admin_ids:
+        await query.answer("Admin access is restricted.", show_alert=True)
+        return
+    _, action, raw_order_id = (query.data or "").split(":", 2)
+    order_id = int(raw_order_id)
+    if action == "approve":
+        try:
+            order = await approve_order_and_provision(
+                make_session_factory(settings),
+                order_id,
+                build_provisioner(settings),
+                datetime.utcnow(),
+                settings.default_node_codes,
+                settings.public_base_url,
+            )
+        except KeyError:
+            await query.answer("Order not found", show_alert=True)
+            return
+        delivered = await _deliver_approved_order(query.bot, settings, order)
+        await query.message.edit_text(f"✅ Order #{order_id} approved\nDelivery: {'sent' if delivered else 'pending'}")
+    elif action == "reject":
+        try:
+            await reject_order_payment(make_session_factory(settings), order_id, "Rejected by admin from Telegram")
+        except KeyError:
+            await query.answer("Order not found", show_alert=True)
+            return
+        await query.message.edit_text(f"❌ Order #{order_id} rejected")
+    await query.answer()
 
 
 @router.message(lambda m: _order_id_for_rejection_text(m.text) is not None)
@@ -211,17 +287,17 @@ async def handle_retry_provisioning_by_id(message: Message) -> None:
         order = await retry_order_provisioning(
             session_factory=make_session_factory(settings),
             order_id=order_id,
-            provisioner=ThreeXUIClient(settings=settings),
+            provisioner=build_provisioner(settings),
             now=datetime.utcnow(),
+            node_codes=settings.default_node_codes,
+            public_base_url=settings.public_base_url,
         )
     except KeyError:
         await message.answer(f"Order #{order_id} was not found.")
         return
 
     await message.answer(
-        f"Order #{order.id} provisioning retried.\n"
-        f"Status: {order.provisioning_status}\n"
-        f"Plan: {order.plan_code}"
+        f"Order #{order.id} provisioning retried.\nStatus: {order.provisioning_status}\nPlan: {order.plan_code}"
     )
 
 

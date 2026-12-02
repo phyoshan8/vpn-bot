@@ -1,13 +1,19 @@
-from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
+
+from vpn_bot.bot.i18n import label
 
 
-def main_menu() -> ReplyKeyboardMarkup:
+def main_menu(locale: str = "my", admin: bool = False) -> ReplyKeyboardMarkup:
+    rows = [
+        [KeyboardButton(text=label("plans", locale)), KeyboardButton(text=label("account", locale))],
+        [KeyboardButton(text=label("usage", locale)), KeyboardButton(text=label("resend", locale))],
+        [KeyboardButton(text=label("renew", locale)), KeyboardButton(text=label("setup", locale))],
+        [KeyboardButton(text=label("support", locale)), KeyboardButton(text=label("language", locale))],
+    ]
+    if admin:
+        rows.append([KeyboardButton(text="🛠 Admin")])
     return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="View Plans")],
-            [KeyboardButton(text="Buy 80 GB"), KeyboardButton(text="Buy 120 GB")],
-            [KeyboardButton(text="My Account"), KeyboardButton(text="Help")],
-        ],
+        keyboard=rows,
         resize_keyboard=True,
     )
 
@@ -20,3 +26,46 @@ def admin_menu() -> ReplyKeyboardMarkup:
         ],
         resize_keyboard=True,
     )
+
+
+def language_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🇲🇲 မြန်မာ", callback_data="language:my"),
+                InlineKeyboardButton(text="🇬🇧 English", callback_data="language:en"),
+            ]
+        ]
+    )
+
+
+def plans_keyboard(plans: list[object], locale: str) -> InlineKeyboardMarkup:
+    rows = []
+    for plan in plans:
+        name = plan.name_my if locale == "my" else plan.name_en
+        price = "Free" if plan.price_minor == 0 else f"{plan.price_minor:,} {plan.currency}"
+        rows.append([InlineKeyboardButton(text=f"{name} — {price}", callback_data=f"plan:{plan.code}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def payment_methods_keyboard(order_id: int, methods: list[object]) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=method.display_name, callback_data=f"payment:{order_id}:{method.id}")]
+            for method in methods
+        ]
+    )
+
+
+def support_keyboard(locale: str, support_url: str) -> InlineKeyboardMarkup:
+    issues = [
+        ("link", "🔗 Link မအလုပ်လုပ်ပါ" if locale == "my" else "🔗 Link not working"),
+        ("setup", "📱 Setup မသိပါ" if locale == "my" else "📱 Setup help"),
+        ("payment", "💳 Payment စစ်ပေးပါ" if locale == "my" else "💳 Check payment"),
+        ("lost", "🔎 Link ပျောက်သွားပါပြီ" if locale == "my" else "🔎 Lost link"),
+        ("renew", "🔄 Renew လုပ်ချင်ပါတယ်" if locale == "my" else "🔄 Renew"),
+        ("refund", "↩️ Refund တောင်းချင်ပါတယ်" if locale == "my" else "↩️ Refund request"),
+    ]
+    rows = [[InlineKeyboardButton(text=text, callback_data=f"support:{code}")] for code, text in issues]
+    rows.append([InlineKeyboardButton(text="💬 Contact Admin", url=support_url)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)

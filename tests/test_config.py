@@ -4,7 +4,27 @@ from vpn_bot.config import load_settings
 def test_default_settings_parse_without_env(monkeypatch):
     monkeypatch.delenv("VPN_BOT_TELEGRAM_TOKEN", raising=False)
     monkeypatch.delenv("VPN_BOT_ADMIN_IDS", raising=False)
+    monkeypatch.delenv("VPN_BOT_DEFAULT_NODE_CODES", raising=False)
+    monkeypatch.delenv("VPN_BOT_PUBLIC_HOST", raising=False)
     settings = load_settings()
     assert settings.telegram_token == ""
     assert settings.admin_ids == []
     assert settings.payment_provider == "manual"
+    assert settings.default_node_codes == []
+    assert settings.public_host == ""
+
+
+def test_default_node_codes_parse_from_env(monkeypatch):
+    monkeypatch.setenv("VPN_BOT_DEFAULT_NODE_CODES", "sg-1, jp-1")
+
+    settings = load_settings()
+
+    assert settings.default_node_codes == ["sg-1", "jp-1"]
+
+
+def test_public_host_parse_from_env(monkeypatch):
+    monkeypatch.setenv("VPN_BOT_PUBLIC_HOST", "198.51.100.10")
+
+    settings = load_settings()
+
+    assert settings.public_host == "198.51.100.10"

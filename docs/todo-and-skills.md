@@ -1,5 +1,9 @@
 # To-Do List and Skills Matrix — vpn-bot
 
+> Historical implementation roadmap. Most phases through the mock-backed MVP are now implemented.
+> Use feature-status.md as the current source of truth. Remaining real-infrastructure work
+> must begin with disposable 3x-ui compatibility tests, never the live panel.
+
 ## Goal of this file
 This file translates the agreed product/ops direction into a concrete pre-code and implementation-ready task structure. Each section lists:
 - the task or task group
