@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
   "aiogram>=3.13,<4",
-  "SQLAlchemy>=2.0,<3",
+  "SQLAlchemy[asyncio]>=2.0,<3",
   "aiosqlite>=0.20,<1",
   "httpx>=0.28,<1",
   "aiohttp>=3.10,<4",
