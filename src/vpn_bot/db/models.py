@@ -146,3 +146,15 @@ class AdminActionRecord(Base):
     target_ref: Mapped[str] = mapped_column(String(255))
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class OrderWork(Base):
+    """Durable identities survive a crash between remote work and local commit."""
+
+    __tablename__ = "order_work"
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), primary_key=True)
+    seed: Mapped[str] = mapped_column(String(36))
+    trial_key: Mapped[str | None] = mapped_column(String(100), unique=True)
+    lease: Mapped[str | None] = mapped_column(String(36))
+    until: Mapped[datetime | None] = mapped_column(DateTime)
+    message_id: Mapped[int | None] = mapped_column(Integer)

@@ -53,6 +53,7 @@ class Subscription:
     expires_at: datetime
     used_gb: int = 0
     subscription_link: str = ""
+    provisioning_seed: str = ""
 
     def usage_percent(self) -> float:
         if self.quota_gb <= 0:

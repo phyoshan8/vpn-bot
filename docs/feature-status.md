@@ -6,7 +6,10 @@
 
 - Myanmar default customer menu and English language switch
 - Button-based packages, account, usage, resend, renewal, setup and support flows
-- One trial per Telegram account
+- My Orders with customer-scoped pages, English and Myanmar menus, and retry feedback
+- One trial per Telegram account after Telegram accepts the key. Configured admins are exempt.
+- Payment number copy, change, back and cancel. Pending includes awaiting payment and under review.
+- Admin-only HTTPS Mini App button and independent overview requests
 - Manual payment screenshot submission and admin approve/reject
 - Idempotent order approval and delivery retry/resend state
 - Plans and payment methods stored in the application database
@@ -26,3 +29,12 @@
 - Usage synchronization requires a verified panel statistics endpoint.
 
 Never point an untested adapter at a live panel. Start with VPN_BOT_PROVISIONER=mock.
+
+
+## Review and recovery
+
+- In **Admin Dashboard → Settings → Payment Methods**, add or edit a method, review the confirmation, then enable it if disabled. The demo code is permanently excluded. Create a separate method for real use. Incomplete records stay hidden from customers, including old buttons.
+- The blue button opens the configured HTTPS origin at `/admin/` in a private bot chat. The web service must serve `/admin/static/` and forward Authorization to `/admin-api/`. A healthy public health route does not verify admin access. Check the first failed request and status without collecting tokens, initData or payment fields.
+- The additive `order_work` table keeps provisioning identities, trial reservations and delivery receipts. Preserve it on rollback. SQLite uses short immediate writes with bounded lock retries. Journal mode stays unchanged because WAL requires compatible local storage.
+- An interrupted new purchase can retry after its three-minute lease expires. A remote timeout after Telegram acceptance can repeat the same key. Compare order, inbound and identity before resolving any pre-migration in-flight order or uncertain renewal manually. Never match a remote client by email alone.
+- Historical trial flags are preserved. Review flagged accounts against order, provisioning and delivery records before any separately authorized correction. Older versions could mark a trial used before sending and lack a receipt. Absence of a receipt alone is inconclusive.

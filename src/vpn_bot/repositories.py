@@ -3,7 +3,7 @@ from __future__ import annotations
 import secrets
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,17 @@ from vpn_bot.db.models import (
 )
 from vpn_bot.domain.enums import OrderStatus, PaymentStatus, ProvisioningStatus, SubscriptionStatus
 from vpn_bot.domain.models import Subscription
+from vpn_bot.services.payments import available
+
+
+def pending_filter():
+    return (OrderRecord.order_status != "cancelled") & (
+        OrderRecord.payment_status.in_(["pending", "under_review", "awaiting_payment"])
+        | (
+            (OrderRecord.order_status == "awaiting_payment")
+            & OrderRecord.payment_status.notin_(["approved", "rejected"])
+        )
+    )
 
 
 class VpnBotRepository:
@@ -51,7 +62,13 @@ class VpnBotRepository:
             if username is not None:
                 customer.username = username
 
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except IntegrityError:
+            await self.session.rollback()
+            customer = await self.get_customer_by_telegram_user_id(telegram_user_id)
+            if customer is None:
+                raise
         await self.session.refresh(customer)
         return customer
 
@@ -105,7 +122,7 @@ class VpnBotRepository:
         if not include_disabled:
             statement = statement.where(PaymentMethodRecord.enabled.is_(True))
         result = await self.session.execute(statement.order_by(PaymentMethodRecord.sort_order, PaymentMethodRecord.id))
-        return list(result.scalars().all())
+        return [m for m in result.scalars() if include_disabled or available(m)]
 
     async def attach_payment_proof(
         self, order_id: int, file_id: str, payment_method_id: int | None = None
@@ -113,24 +130,37 @@ class VpnBotRepository:
         order = await self.get_order(order_id)
         if order is None:
             raise KeyError(order_id)
-        order.payment_screenshot_file_id = file_id
-        order.payment_method_id = payment_method_id
-        order.payment_status = PaymentStatus.UNDER_REVIEW.value
-        order.order_status = OrderStatus.PAYMENT_REVIEW.value
+
+        changed = await self.session.execute(
+            update(OrderRecord)
+            .where(OrderRecord.id == order_id, pending_filter(), OrderRecord.payment_method_id == payment_method_id)
+            .values(payment_screenshot_file_id=file_id, payment_status="under_review", order_status="payment_review")
+        )
+        if not changed.rowcount:
+            raise KeyError(order_id)
         await self.session.commit()
         await self.session.refresh(order)
         return order
 
     async def list_pending_payment_orders(self) -> list[OrderRecord]:
         result = await self.session.execute(
-            select(OrderRecord)
-            .where(OrderRecord.payment_status == PaymentStatus.PENDING.value)
-            .order_by(OrderRecord.created_at.asc(), OrderRecord.id.asc())
+            select(OrderRecord).where(pending_filter()).order_by(OrderRecord.created_at.asc(), OrderRecord.id.asc())
         )
         return list(result.scalars().all())
 
     async def get_order(self, order_id: int) -> OrderRecord | None:
         return await self.session.get(OrderRecord, order_id)
+
+    async def customer_orders(self, telegram_id, offset=0):
+        rows = await self.session.scalars(
+            select(OrderRecord)
+            .join(CustomerRecord)
+            .where(CustomerRecord.telegram_user_id == telegram_id)
+            .order_by(OrderRecord.id.desc())
+            .offset(offset)
+            .limit(9)
+        )
+        return list(rows)
 
     async def get_latest_order_for_telegram_user(self, telegram_user_id: int) -> OrderRecord | None:
         result = await self.session.execute(

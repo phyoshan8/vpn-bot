@@ -1,7 +1,13 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+import asyncio
+import random
+from functools import lru_cache
+
+from sqlalchemy import select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from vpn_bot.config import Settings
 
@@ -13,12 +19,34 @@ from vpn_bot.domain.models import DEFAULT_PLANS
 
 
 def make_engine(settings: Settings):
-    return create_async_engine(settings.db_url, future=True)
+    if settings.db_url.startswith("sqlite"):
+        options = {} if ":memory:" in settings.db_url else {"poolclass": NullPool}
+        return create_async_engine(settings.db_url, connect_args={"timeout": 0.35}, **options)
+    return create_async_engine(settings.db_url)
+
+
+@lru_cache(maxsize=16)
+def _factory(url):
+    return async_sessionmaker(make_engine(Settings(db_url=url)), expire_on_commit=False)
+
+
+async def write(factory, operation):
+    """Retry only short, local transactions. Never repeat a remote side effect."""
+    for attempt in range(4):
+        try:
+            async with factory() as session, session.begin():
+                if session.get_bind().dialect.name == "sqlite":
+                    await session.execute(text("BEGIN IMMEDIATE"))
+                result = await operation(session)
+            return result
+        except OperationalError as exc:
+            if attempt == 3 or getattr(exc.orig, "sqlite_errorcode", 0) & 255 not in (5, 6):
+                raise
+            await asyncio.sleep(0.03 * 2**attempt + random.random() * 0.02)
 
 
 def make_session_factory(settings: Settings) -> async_sessionmaker[AsyncSession]:
-    engine = make_engine(settings)
-    return async_sessionmaker(engine, expire_on_commit=False)
+    return _factory(settings.db_url)
 
 
 async def init_db(settings: Settings) -> None:
@@ -55,7 +83,7 @@ async def init_db(settings: Settings) -> None:
                         account_number="00000000000",
                         instructions_my="Development demo only",
                         instructions_en="Development demo only",
-                        enabled=True,
+                        enabled=False,
                         sort_order=10,
                     )
                 )

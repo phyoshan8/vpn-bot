@@ -1,11 +1,25 @@
 from aiogram import Router
+from aiogram.types import CallbackQuery
+from sqlalchemy.exc import OperationalError
 
 from vpn_bot.bot.handlers.admin import router as admin_router
 from vpn_bot.bot.handlers.customer import router as customer_router
+from vpn_bot.bot.handlers.history import router as history_router
+
+
+async def database_errors(handler, event, data):
+    try:
+        return await handler(event, data)
+    except OperationalError:
+        message = event.message if isinstance(event, CallbackQuery) else event
+        await message.answer("ခဏနေ ပြန်ကြိုးစားပါ။ Database busy. Check order status and retry shortly.")
 
 
 def build_router() -> Router:
     root = Router()
+    root.message.outer_middleware(database_errors)
+    root.callback_query.outer_middleware(database_errors)
+    root.include_router(history_router)
     root.include_router(customer_router)
     root.include_router(admin_router)
     return root

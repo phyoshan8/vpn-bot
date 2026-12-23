@@ -12,19 +12,25 @@ from vpn_bot.config import Settings
 def validate_telegram_init_data(init_data: str, bot_token: str, max_age_seconds: int = 3600) -> dict | None:
     values = dict(parse_qsl(init_data, keep_blank_values=True))
     supplied_hash = values.pop("hash", "")
-    if not supplied_hash or not bot_token:
+    if len(supplied_hash) != 64 or not supplied_hash.isascii() or not bot_token:
         return None
     data_check = "\n".join(f"{key}={values[key]}" for key in sorted(values))
     secret = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
     expected = hmac.new(secret, data_check.encode(), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(supplied_hash, expected):
         return None
-    auth_date = int(values.get("auth_date", "0") or 0)
+    try:
+        auth_date = int(values.get("auth_date", "0") or 0)
+    except ValueError:
+        return None
     if auth_date <= 0 or abs(int(time.time()) - auth_date) > max_age_seconds:
         return None
     try:
-        return json.loads(values.get("user", "{}"))
-    except json.JSONDecodeError:
+        user = json.loads(values.get("user", "{}"))
+        if isinstance(user, dict) and type(user.get("id")) is int:
+            return user
+        return None
+    except (ValueError, RecursionError):
         return None
 
 
