@@ -10,8 +10,8 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiohttp import web
 
-from vpn_bot.bot.router import build_router
 from vpn_bot.bot.keyboards import admin_dashboard_url
+from vpn_bot.bot.router import build_router
 from vpn_bot.config import Settings, load_settings, public_origin
 from vpn_bot.db.session import init_db
 from vpn_bot.jobs.runner import lifecycle_worker

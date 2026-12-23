@@ -52,12 +52,7 @@ def lifecycle(order: Any, subscription: Any = None) -> OrderLifecycle:
         )
     ):
         return OrderLifecycle.EXPIRED
-    if (
-        getattr(order, "order_status", "") == "active"
-        and getattr(order, "payment_status", "") == "approved"
-        and getattr(order, "provisioning_status", "") == "provisioned"
-        and getattr(order, "delivery_status", "pending") == "delivered"
-    ):
+    if getattr(order, "delivery_status", "pending") == "delivered":
         return OrderLifecycle.ACTIVE
     if getattr(order, "provisioning_status", "") == "failed" or getattr(order, "order_status", "") == "failed":
         return OrderLifecycle.FAILED
