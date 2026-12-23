@@ -1,0 +1,110 @@
+"""Canonical, read-only interpretation of the legacy order status columns.
+
+The database keeps its four existing status columns for compatibility.  This
+module is the single place where those columns are interpreted for UI and
+action decisions.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy import and_, or_
+
+from vpn_bot.db.models import OrderRecord
+from vpn_bot.services.plans import find_plan
+
+
+class OrderLifecycle(StrEnum):
+    AWAITING_PAYMENT = "awaiting_payment"
+    PAYMENT_REVIEW = "payment_review"
+    PROVISIONING = "provisioning"
+    DELIVERY = "delivery"
+    ACTIVE = "active"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class OrderView:
+    lifecycle: OrderLifecycle
+    label: str
+    actionable: bool
+    terminal: bool
+
+
+def lifecycle(order: Any) -> OrderLifecycle:
+    if getattr(order, "payment_status", "pending") == "rejected" or getattr(order, "order_status", "") == "rejected":
+        return OrderLifecycle.REJECTED
+    if getattr(order, "order_status", "") == "cancelled":
+        return OrderLifecycle.CANCELLED
+    if getattr(order, "order_status", "") == "expired":
+        return OrderLifecycle.EXPIRED
+    if getattr(order, "payment_status", "") == "under_review" or getattr(order, "order_status", "") == "payment_review":
+        return OrderLifecycle.PAYMENT_REVIEW
+    if getattr(order, "payment_status", "pending") in {"pending", "awaiting_payment"} or getattr(
+        order, "order_status", ""
+    ) in {"pending_payment", "awaiting_payment"}:
+        return OrderLifecycle.AWAITING_PAYMENT
+    if getattr(order, "provisioning_status", "") == "failed" or getattr(order, "order_status", "") == "failed":
+        return OrderLifecycle.FAILED
+    if (
+        getattr(order, "provisioning_status", "not_started") != "provisioned"
+        or getattr(order, "order_status", "") == "provisioning"
+    ):
+        return OrderLifecycle.PROVISIONING
+    if getattr(order, "delivery_status", "pending") != "delivered":
+        return OrderLifecycle.DELIVERY
+    return OrderLifecycle.ACTIVE
+
+
+_LABELS = {
+    OrderLifecycle.AWAITING_PAYMENT: ("ငွေပေးချေရန် စောင့်နေသည်", "Awaiting payment"),
+    OrderLifecycle.PAYMENT_REVIEW: ("ငွေပေးချေမှု စစ်ဆေးနေသည်", "Payment under review"),
+    OrderLifecycle.PROVISIONING: ("ချိတ်ဆက်ရန် ပြင်ဆင်နေသည်", "Setting up access"),
+    OrderLifecycle.DELIVERY: ("လင့်ခ်ပို့ရန် စောင့်နေသည်", "Waiting for delivery"),
+    OrderLifecycle.ACTIVE: ("အသုံးပြုနိုင်သည်", "Active"),
+    OrderLifecycle.REJECTED: ("ငွေပေးချေမှု ငြင်းပယ်ထားသည်", "Rejected"),
+    OrderLifecycle.CANCELLED: ("ပယ်ဖျက်ပြီး", "Cancelled"),
+    OrderLifecycle.EXPIRED: ("သက်တမ်းကုန်ပြီ", "Expired"),
+    OrderLifecycle.FAILED: ("ဖွင့်မရသေးပါ။ အကူအညီတောင်းပါ။", "Setup failed"),
+}
+
+
+def order_view(order: Any, locale: str = "en") -> OrderView:
+    state = lifecycle(order)
+    return OrderView(
+        state,
+        _LABELS[state][0 if locale == "my" else 1],
+        pending_states(order),
+        state in {OrderLifecycle.REJECTED, OrderLifecycle.CANCELLED, OrderLifecycle.EXPIRED, OrderLifecycle.ACTIVE},
+    )
+
+
+def pending_states(order: Any) -> bool:
+    return lifecycle(order) in {OrderLifecycle.AWAITING_PAYMENT, OrderLifecycle.PAYMENT_REVIEW}
+
+
+def pending_filter():
+    return and_(
+        OrderRecord.order_status.notin_(["cancelled", "rejected", "expired", "failed"]),
+        or_(
+            OrderRecord.payment_status.in_(["pending", "under_review", "awaiting_payment"]),
+            and_(
+                OrderRecord.order_status.in_(["pending_payment", "awaiting_payment", "payment_review"]),
+                OrderRecord.payment_status != "approved",
+            ),
+        ),
+    )
+
+
+def plan_details(code: str) -> tuple[str, int, str]:
+    try:
+        plan = find_plan(code)
+        return plan.name, plan.price_minor, plan.currency
+    except KeyError:
+        return code, 0, "MMK"

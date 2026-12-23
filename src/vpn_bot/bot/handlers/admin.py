@@ -8,12 +8,12 @@ from vpn_bot.config import Settings, load_settings
 from vpn_bot.db.models import CustomerRecord, OrderRecord, SubscriptionRecord
 from vpn_bot.db.session import make_session_factory
 from vpn_bot.domain.enums import SubscriptionStatus
+from vpn_bot.domain.order_lifecycle import order_view, plan_details
 from vpn_bot.integrations.factory import build_provisioner
 from vpn_bot.repositories import VpnBotRepository
 from vpn_bot.services.fulfillment import deliver
 from vpn_bot.services.order_approval import approve_order_and_provision
 from vpn_bot.services.payment_rejection import reject_order_payment
-from vpn_bot.services.plans import find_plan
 from vpn_bot.services.retry_provisioning import retry_order_provisioning
 
 router = Router(name="admin")
@@ -31,12 +31,10 @@ def _format_pending_payment_orders(orders: list[OrderRecord]) -> str:
 
     lines = ["Pending payment review:"]
     for order in orders:
-        plan = find_plan(order.plan_code)
-        amount = f"{plan.price_minor:,} {plan.currency}"
-        lines.append(
-            f"- #{order.id}: customer {order.customer_id}, {plan.name} — {amount} "
-            f"({getattr(order, 'payment_status', 'pending')})"
-        )
+        plan_label, amount_minor, currency = plan_details(order.plan_code)
+        amount = f"{amount_minor:,} {currency}"
+        view = order_view(order)
+        lines.append(f"- #{order.id}: customer {order.customer_id}, {plan_label} — {amount} ({view.label})")
     lines.append("\nReply with: Approve Order <id> or Reject Order <id>")
     return "\n".join(lines)
 

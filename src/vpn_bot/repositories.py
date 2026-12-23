@@ -20,17 +20,8 @@ from vpn_bot.db.models import (
 )
 from vpn_bot.domain.enums import OrderStatus, PaymentStatus, ProvisioningStatus, SubscriptionStatus
 from vpn_bot.domain.models import Subscription
+from vpn_bot.domain.order_lifecycle import pending_filter
 from vpn_bot.services.payments import available
-
-
-def pending_filter():
-    return (OrderRecord.order_status.notin_(["cancelled", "rejected", "expired", "failed"])) & (
-        OrderRecord.payment_status.in_(["pending", "under_review", "awaiting_payment"])
-        | (
-            (OrderRecord.order_status == "awaiting_payment")
-            & OrderRecord.payment_status.notin_(["approved", "rejected"])
-        )
-    )
 
 
 class VpnBotRepository:

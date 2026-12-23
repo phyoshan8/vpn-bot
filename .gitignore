@@ -21,6 +21,7 @@ env
 *.db
 *.sqlite
 *.sqlite3
+deploy-backups/
 
 # Secrets / local config
 .env

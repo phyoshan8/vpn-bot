@@ -28,13 +28,13 @@ from vpn_bot.db.models import (
 )
 from vpn_bot.db.session import make_session_factory
 from vpn_bot.domain.enums import SubscriptionStatus
+from vpn_bot.domain.order_lifecycle import order_view, plan_details
 from vpn_bot.integrations.factory import build_provisioner
 from vpn_bot.repositories import VpnBotRepository, pending_filter
 from vpn_bot.services.fulfillment import deliver
 from vpn_bot.services.order_approval import approve_order_and_provision
 from vpn_bot.services.payment_rejection import reject_order_payment
 from vpn_bot.services.payments import configured
-from vpn_bot.services.plans import find_plan
 from vpn_bot.web.auth import authenticated_admin
 
 ADMIN_KEY = web.RequestKey("admin_id", int) if hasattr(web, "RequestKey") else "admin_id"
@@ -122,19 +122,8 @@ async def summary(request: web.Request) -> web.Response:
 
 
 def _order_payload(order: OrderRecord) -> dict:
-    actionable = bool(
-        order.order_status in {"awaiting_payment", "pending_payment", "payment_review"}
-        and order.order_status not in {"cancelled", "rejected", "expired"}
-        and order.payment_status in {"pending", "under_review", "awaiting_payment"}
-    )
-    try:
-        plan = find_plan(order.plan_code)
-        plan_label = plan.name
-        amount_minor = plan.price_minor
-        currency = plan.currency
-    except KeyError:
-        plan_label, amount_minor, currency = order.plan_code, 0, "MMK"
-    status_labels = {"rejected": "Rejected", "cancelled": "Cancelled", "expired": "Expired"}
+    view = order_view(order)
+    plan_label, amount_minor, currency = plan_details(order.plan_code)
     return {
         "id": order.id,
         "customer_id": order.customer_id,
@@ -149,8 +138,10 @@ def _order_payload(order: OrderRecord) -> dict:
         "delivery_status": order.delivery_status,
         "has_screenshot": bool(order.payment_screenshot_file_id),
         "created_at": order.created_at.isoformat() + "Z",
-        "actionable": actionable,
-        "status_label": status_labels.get(order.order_status, order.order_status.replace("_", " ").title()),
+        "actionable": view.actionable,
+        "pending": view.actionable,
+        "lifecycle": view.lifecycle.value,
+        "status_label": view.label,
     }
 
 
