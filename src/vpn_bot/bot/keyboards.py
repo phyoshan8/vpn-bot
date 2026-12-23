@@ -75,6 +75,9 @@ def support_keyboard(locale: str, support_url: str) -> InlineKeyboardMarkup:
 
 
 def dashboard_keyboard(base_url):
+    import hashlib
+    from pathlib import Path
+
     from aiogram.types import WebAppInfo
 
     from vpn_bot.config import public_origin
@@ -82,7 +85,11 @@ def dashboard_keyboard(base_url):
     url = public_origin(base_url)
     if not url:
         return None
-    button = InlineKeyboardButton(text="🔵 Admin Dashboard", style="primary", web_app=WebAppInfo(url=f"{url}/admin"))
+    static_root = Path(__file__).resolve().parents[1] / "web" / "static"
+    asset_hash = hashlib.sha256((static_root / "app.js").read_bytes()).hexdigest()[:12]
+    button = InlineKeyboardButton(
+        text="🔵 Admin Dashboard", style="primary", web_app=WebAppInfo(url=f"{url}/admin?v={asset_hash}")
+    )
     return InlineKeyboardMarkup(inline_keyboard=[[button]])
 
 

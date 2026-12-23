@@ -125,7 +125,7 @@ async def test_blue_dashboard_admin_only(store, monkeypatch):
     await handle_admin(q)
     assert q.answer.await_count == 2
     button = q.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
-    assert button.web_app.url == "https://test.invalid/admin" and button.style == "primary"
+    assert button.web_app.url.startswith("https://test.invalid/admin?v=") and button.style == "primary"
     assert dashboard_keyboard("http://localhost") is None
     denied = event()
     await handle_admin(denied)

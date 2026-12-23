@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from vpn_bot.bot.i18n import tr
+from vpn_bot.domain.order_lifecycle import order_view
 
 
 def trial(code):
@@ -105,7 +106,7 @@ def order_text(order, sub, locale):
     name = plan_name(code, locale, sub, free=free)
     lines = [
         f"#{order.id} · {yangon(order.created_at):%Y-%m-%d %H:%M} Asia/Yangon · {name}",
-        status(sub, locale, order),
+        order_view(order, locale, sub).label,
     ]
     if sub and order.payment_status != "rejected" and (expired(sub) or order.provisioning_status == "provisioned"):
         lines.append(expiry_text(sub, locale))
