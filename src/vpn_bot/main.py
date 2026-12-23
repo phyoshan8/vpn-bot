@@ -63,6 +63,7 @@ def _webhook_app(settings: Settings) -> web.Application:
         await init_db(settings)
         await dispatcher.emit_startup(bot=bot)
         from aiogram.types import MenuButtonWebApp, WebAppInfo
+
         menu = MenuButtonWebApp(text="🔵 Admin Dashboard", web_app=WebAppInfo(url=admin_dashboard_url()))
         for admin_id in settings.admin_ids:
             await bot.set_chat_menu_button(chat_id=admin_id, menu_button=menu)

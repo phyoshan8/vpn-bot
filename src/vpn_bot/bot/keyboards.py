@@ -10,6 +10,7 @@ ADMIN_DASHBOARD_BASE_URL = "https://admin-api.pyaephyoshan.it.com"
 def admin_dashboard_url(base_url: str | None = None) -> str:
     import hashlib
     from pathlib import Path
+
     static_root = Path(__file__).resolve().parents[1] / "web" / "static"
     digest = hashlib.sha256((static_root / "app.js").read_bytes()).hexdigest()[:12]
     origin = public_origin(base_url) if base_url is not None else ADMIN_DASHBOARD_BASE_URL
