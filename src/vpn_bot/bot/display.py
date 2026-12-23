@@ -1,7 +1,8 @@
 """Customer-facing names for current and migrated records."""
 
 import re
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from vpn_bot.bot.i18n import tr
 
@@ -29,6 +30,20 @@ def expired(sub):
     return sub is not None and (sub.status == "expired" or sub.expires_at <= datetime.utcnow())
 
 
+def stale_preparing(order, now=None):
+    now = now or datetime.utcnow()
+    return bool(
+        order
+        and order.provisioning_status not in {"provisioned", "failed"}
+        and order.delivery_status != "delivered"
+        and order.created_at <= now - timedelta(hours=24)
+    )
+
+
+def yangon(dt):
+    return dt.replace(tzinfo=UTC).astimezone(ZoneInfo("Asia/Yangon"))
+
+
 def access_link(sub):
     if sub and sub.status in {"trial", "active"} and not expired(sub):
         return sub.subscription_link
@@ -36,7 +51,7 @@ def access_link(sub):
 
 
 def expiry_text(sub, locale):
-    date = f"{sub.expires_at:%Y-%m-%d %H:%M} UTC"
+    date = f"{yangon(sub.expires_at):%Y-%m-%d %H:%M} Asia/Yangon"
     if expired(sub):
         if sub.expires_at > datetime.utcnow():
             return ""
@@ -50,10 +65,12 @@ def expiry_text(sub, locale):
 
 
 def status(sub, locale, order=None):
-    if order and order.payment_status == "rejected":
+    if order and order.payment_status == "rejected" and not (sub and trial(sub.plan_code)):
         return tr(locale, "ငွေပေးချေမှု ငြင်းပယ်ထားသည်", "Payment rejected")
     if expired(sub) or (order and order.order_status == "expired"):
         return tr(locale, "သက်တမ်းကုန်ပြီ", "Expired")
+    if stale_preparing(order):
+        return tr(locale, "ဖွင့်မရသေးပါ။ အကူအညီတောင်းပါ။", "Setup stalled · Contact support")
     if order:
         if order.order_status == "cancelled":
             return tr(locale, "ပယ်ဖျက်ပြီး", "Cancelled")
@@ -82,7 +99,10 @@ def order_text(order, sub, locale):
     free = order.operation == "trial" or trial(order.plan_code) or (sub and trial(sub.plan_code))
     code = sub.plan_code if sub and trial(sub.plan_code) else order.plan_code
     name = plan_name(code, locale, sub, free=free)
-    lines = [f"#{order.id} · {order.created_at:%Y-%m-%d} · {name}", status(sub, locale, order)]
+    lines = [
+        f"#{order.id} · {yangon(order.created_at):%Y-%m-%d %H:%M} Asia/Yangon · {name}",
+        status(sub, locale, order),
+    ]
     if sub and order.payment_status != "rejected" and (expired(sub) or order.provisioning_status == "provisioned"):
         lines.append(expiry_text(sub, locale))
     return "\n".join(filter(None, lines))

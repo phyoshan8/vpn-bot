@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, Message
 
 from vpn_bot.bot.display import order_text
 from vpn_bot.bot.handlers.customer import router
-from vpn_bot.bot.handlers.history import my_orders
+from vpn_bot.bot.handlers.history import is_history, my_orders
 from vpn_bot.db.models import OrderRecord, SubscriptionRecord
 from vpn_bot.repositories import VpnBotRepository
 
@@ -98,6 +98,22 @@ async def test_expired_trial_order_20(store, telegram, status, days):
     assert "အခမဲ့စမ်းသပ်ခွင့်" in order_text(order, sub, "my")
     await router.callback_query.trigger(telegram.callback("account"), bot=telegram.bot)
     assert "Expired" in telegram.sent.await_args.args[0]
+
+
+@pytest.mark.parametrize("text", ["🧾 ကျွန်ုပ်၏အော်ဒါများ", "My Orders", "📦 My Orders", "ကျွန်ုပ်၏ အော်ဒါများ", "အော်ဒါများ"])
+def test_reply_keyboard_my_orders_labels_are_handled(text):
+    assert is_history(text)
+
+
+async def test_stale_preparing_is_not_presented_as_preparing(store, telegram):
+    order, sub = await seed(store, "active", 2)
+    order.created_at = datetime.utcnow() - timedelta(days=30)
+    order.provisioning_status = "not_started"
+    order.delivery_status = "pending"
+    async with store() as session:
+        session.add(order)
+        await session.commit()
+    assert "Setup stalled" in order_text(order, sub, "en")
     assert "test.invalid" not in str(telegram.sent.await_args)
     assert "menu:renew" not in str(telegram.sent.await_args)
 

@@ -12,6 +12,7 @@ from aiohttp import web
 from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 
+from vpn_bot.bot.display import yangon
 from vpn_bot.bot.handlers.customer import ACCOUNT_CALLBACKS, is_account
 from vpn_bot.bot.handlers.history import is_history
 from vpn_bot.config import Settings
@@ -116,6 +117,12 @@ async def summary(request: web.Request) -> web.Response:
 
 
 def _order_payload(order: OrderRecord) -> dict:
+    actionable = order.order_status not in {
+        "cancelled",
+        "rejected",
+        "expired",
+        "failed",
+    } and order.payment_status not in {"approved", "rejected"}
     return {
         "id": order.id,
         "customer_id": order.customer_id,
@@ -125,7 +132,8 @@ def _order_payload(order: OrderRecord) -> dict:
         "provisioning_status": order.provisioning_status,
         "delivery_status": order.delivery_status,
         "has_screenshot": bool(order.payment_screenshot_file_id),
-        "created_at": order.created_at.isoformat(),
+        "created_at": order.created_at.isoformat() + "Z",
+        "actionable": actionable,
     }
 
 
@@ -173,7 +181,7 @@ async def clients(request: web.Request) -> web.Response:
                         "status": row.status,
                         "used_gb": row.used_gb,
                         "quota_gb": row.quota_gb,
-                        "expires_at": row.expires_at.isoformat(),
+                        "expires_at": yangon(row.expires_at).isoformat(),
                     }
                     for row in rows
                 ],
