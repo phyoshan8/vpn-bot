@@ -14,10 +14,11 @@ def test_format_pending_payment_orders_lists_order_customer_and_plan():
     assert "Pending payment review:" in text
     assert "#1" in text
     assert "customer 10" in text
-    assert "30d_80gb" in text
+    assert "30 Days / 80 GB" in text
+    assert "0 MMK" in text
     assert "#2" in text
     assert "customer 11" in text
-    assert "30d_120gb" in text
+    assert "30 Days / 120 GB" in text
 
 
 def test_format_pending_payment_orders_handles_empty_queue():
