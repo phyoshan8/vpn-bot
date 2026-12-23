@@ -54,9 +54,10 @@ def lifecycle(order: Any) -> OrderLifecycle:
         and getattr(order, "delivery_status", "pending") == "delivered"
     ):
         return OrderLifecycle.ACTIVE
-    if getattr(order, "provisioning_status", "not_started") == "provisioned" and getattr(
-        order, "delivery_status", "pending"
-    ) != "delivered":
+    if (
+        getattr(order, "provisioning_status", "not_started") == "provisioned"
+        and getattr(order, "delivery_status", "pending") != "delivered"
+    ):
         return OrderLifecycle.DELIVERY
     if getattr(order, "payment_status", "") == "under_review" or getattr(order, "order_status", "") == "payment_review":
         return OrderLifecycle.PAYMENT_REVIEW

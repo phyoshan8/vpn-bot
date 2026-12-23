@@ -101,5 +101,3 @@ def test_live_legacy_order_combinations(order_id, changes, expected, actionable)
     view = order_view(order(**changes))
     assert view.lifecycle == expected, order_id
     assert view.actionable is actionable
-
-
