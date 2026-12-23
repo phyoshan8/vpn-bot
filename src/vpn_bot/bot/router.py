@@ -22,4 +22,12 @@ def build_router() -> Router:
     root.include_router(history_router)
     root.include_router(customer_router)
     root.include_router(admin_router)
+
+    @root.message()
+    async def unhandled_message(message):
+        await message.answer(
+            "မီနူးမှ ရွေးချယ်ပါ။ /orders သို့မဟုတ် My Orders ကို စမ်းကြည့်ပါ။\n"
+            "Please choose a menu option or try My Orders."
+        )
+
     return root

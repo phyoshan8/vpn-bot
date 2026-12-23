@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+import unicodedata
 
 from aiogram import F, Router
 from aiogram.types import InlineKeyboardButton
@@ -16,12 +17,9 @@ router = Router(name="history")
 
 
 def is_history(text):
-    return bool(
-        re.fullmatch(
-            r"(?:/orders|[^\w]*\s*(?:my orders|ကျွန်ုပ်၏အော်ဒါများ|အော်ဒါများ|မိမိ၏အော်ဒါများ|ကျွန်ုပ်၏ အော်ဒါများ))",
-            (text or "").strip(),
-            re.I,
-        )
+    cleaned = re.sub(r"[^a-z\u1000-\u109f]", "", unicodedata.normalize("NFC", text or "").lower())
+    return cleaned in {"orders", "myorders", "ကျွန်ုပ်၏အော်ဒါများ", "အော်ဒါများ", "မိမိ၏အော်ဒါများ"} or (
+        (text or "").strip().lower() == "/orders"
     )
 
 

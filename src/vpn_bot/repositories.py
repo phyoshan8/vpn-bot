@@ -24,7 +24,7 @@ from vpn_bot.services.payments import available
 
 
 def pending_filter():
-    return (OrderRecord.order_status != "cancelled") & (
+    return (OrderRecord.order_status.notin_(["cancelled", "rejected", "expired", "failed"])) & (
         OrderRecord.payment_status.in_(["pending", "under_review", "awaiting_payment"])
         | (
             (OrderRecord.order_status == "awaiting_payment")
