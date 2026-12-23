@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import subprocess
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
@@ -13,6 +14,13 @@ from vpn_bot.config import Settings, load_settings, public_origin
 from vpn_bot.db.session import init_db
 from vpn_bot.jobs.runner import lifecycle_worker
 from vpn_bot.web.server import create_web_app
+
+
+def _revision() -> str:
+    try:
+        return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
 
 
 def _bot_and_dispatcher(settings: Settings) -> tuple[Bot, Dispatcher]:
@@ -75,6 +83,7 @@ def _webhook_app(settings: Settings) -> web.Application:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = load_settings(load_env_file=True)
+    logging.info("VPN bot version commit=%s cwd=%s update_mode=%s", _revision(), __import__("os").getcwd(), settings.update_mode)
     if settings.update_mode == "webhook":
         web.run_app(_webhook_app(settings), host=settings.listen_host, port=settings.listen_port)
         return

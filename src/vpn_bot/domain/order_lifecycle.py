@@ -8,6 +8,7 @@ action decisions.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
@@ -81,11 +82,24 @@ _LABELS = {
 }
 
 
-def order_view(order: Any, locale: str = "en") -> OrderView:
+def order_view(order: Any, locale: str = "en", subscription: Any = None) -> OrderView:
     state = lifecycle(order)
+    label = _LABELS[state][0 if locale == "my" else 1]
+    if state is OrderLifecycle.REJECTED and getattr(order, "payment_status", "") == "rejected":
+        label = "ငွေပေးချေမှု ငြင်းပယ်ထားသည်" if locale == "my" else "Payment rejected"
+    elif subscription is not None and (
+        getattr(subscription, "status", "") == "expired"
+        or getattr(subscription, "expires_at", datetime.max) <= datetime.utcnow()
+    ):
+        label = "သက်တမ်းကုန်ပြီ" if locale == "my" else "Expired"
+    elif subscription is not None and getattr(order, "created_at", None) is not None:
+        from vpn_bot.bot.display import stale_preparing
+
+        if stale_preparing(order):
+            label = "ဖွင့်မရသေးပါ။ အကူအညီတောင်းပါ။" if locale == "my" else "Setup stalled · Contact support"
     return OrderView(
         state,
-        _LABELS[state][0 if locale == "my" else 1],
+        label,
         pending_states(order),
         state in {OrderLifecycle.REJECTED, OrderLifecycle.CANCELLED, OrderLifecycle.EXPIRED, OrderLifecycle.ACTIVE},
     )

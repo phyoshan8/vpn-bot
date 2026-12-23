@@ -40,7 +40,7 @@ async def test_webhook_and_dashboard_same_listener(store, monkeypatch):
         )
         assert (
             dashboard_keyboard(settings.public_base_url).inline_keyboard[0][0].web_app.url
-            == "https://test.invalid/admin"
+            .startswith("https://test.invalid/admin?v=")
         )
         for path in ("/admin", "/admin/static/app.js", "/admin/static/styles.css"):
             assert (await client.get(path)).status == 200
