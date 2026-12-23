@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import secrets
 from datetime import datetime
@@ -422,7 +423,14 @@ async def subscription_feed(request: web.Request) -> web.Response:
 
 
 async def admin_index(request: web.Request) -> web.FileResponse:
-    return web.FileResponse(WEB_ROOT / "index.html")
+    index = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
+    # Telegram's Mini App and Cloudflare may retain static assets for hours.
+    # Version each asset URL from its content so a deploy cannot leave an old
+    # JS/CSS bundle attached to the current HTML shell.
+    for asset in ("app.js", "styles.css"):
+        digest = hashlib.sha256((WEB_ROOT / asset).read_bytes()).hexdigest()[:12]
+        index = index.replace(f'/admin/static/{asset}"', f'/admin/static/{asset}?v={digest}"')
+    return web.Response(text=index, content_type="text/html", charset="utf-8")
 
 
 def create_web_app(settings: Settings, bot: Bot, dispatcher: Dispatcher) -> web.Application:

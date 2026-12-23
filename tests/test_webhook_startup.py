@@ -44,6 +44,9 @@ async def test_webhook_and_dashboard_same_listener(store, monkeypatch):
         )
         for path in ("/admin", "/admin/static/app.js", "/admin/static/styles.css"):
             assert (await client.get(path)).status == 200
+        index = await (await client.get("/admin")).text()
+        assert "/admin/static/app.js?v=" in index
+        assert "/admin/static/styles.css?v=" in index
         assert (await (await client.get("/admin-api/health")).json())["mode"] == "webhook"
         assert (await client.get("/admin-api/summary")).status == 401
         assert (await client.post("/telegram/webhook")).status == 403
