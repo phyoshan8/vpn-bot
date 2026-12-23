@@ -1,10 +1,12 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
 
 from vpn_bot.bot.i18n import label
+from vpn_bot.services.payments import available
 
 
 def main_menu(locale: str = "my", admin: bool = False) -> ReplyKeyboardMarkup:
     rows = [
+        [KeyboardButton(text=label("orders", locale))],
         [KeyboardButton(text=label("plans", locale)), KeyboardButton(text=label("account", locale))],
         [KeyboardButton(text=label("usage", locale)), KeyboardButton(text=label("resend", locale))],
         [KeyboardButton(text=label("renew", locale)), KeyboardButton(text=label("setup", locale))],
@@ -53,6 +55,7 @@ def payment_methods_keyboard(order_id: int, methods: list[object]) -> InlineKeyb
         inline_keyboard=[
             [InlineKeyboardButton(text=method.display_name, callback_data=f"payment:{order_id}:{method.id}")]
             for method in methods
+            if available(method)
         ]
     )
 
@@ -69,3 +72,39 @@ def support_keyboard(locale: str, support_url: str) -> InlineKeyboardMarkup:
     rows = [[InlineKeyboardButton(text=text, callback_data=f"support:{code}")] for code, text in issues]
     rows.append([InlineKeyboardButton(text="💬 Contact Admin", url=support_url)])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def dashboard_keyboard(base_url):
+    from urllib.parse import urlsplit
+
+    from aiogram.types import WebAppInfo
+
+    url = urlsplit(base_url)
+    if url.scheme != "https" or not url.hostname or url.username or url.query or url.fragment:
+        return None
+    button = InlineKeyboardButton(
+        text="🔵 Admin Dashboard", style="primary", web_app=WebAppInfo(url=f"https://{url.netloc}/admin/")
+    )
+    return InlineKeyboardMarkup(inline_keyboard=[[button]])
+
+
+def payment_controls(order_id, locale, number=None):
+    from aiogram.types import CopyTextButton
+
+    from vpn_bot.bot.i18n import tr
+
+    rows = []
+    if number:
+        rows.append(
+            [InlineKeyboardButton(text=tr(locale, "နံပါတ်ကူးရန်", "Copy number"), copy_text=CopyTextButton(text=number))]
+        )
+        rows.append(
+            [InlineKeyboardButton(text=tr(locale, "ပြောင်းရန်", "Change"), callback_data=f"pay:change:{order_id}")]
+        )
+    rows.append(
+        [
+            InlineKeyboardButton(text=tr(locale, "နောက်သို့", "Back"), callback_data=f"pay:back:{order_id}"),
+            InlineKeyboardButton(text=tr(locale, "ပယ်ဖျက်ရန်", "Cancel"), callback_data=f"pay:cancel:{order_id}"),
+        ]
+    )
+    return rows

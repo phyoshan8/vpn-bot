@@ -3,13 +3,14 @@ from datetime import datetime
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, Message
 
-from vpn_bot.bot.keyboards import admin_menu
+from vpn_bot.bot.keyboards import admin_menu, dashboard_keyboard
 from vpn_bot.config import Settings, load_settings
 from vpn_bot.db.models import CustomerRecord, OrderRecord, SubscriptionRecord
 from vpn_bot.db.session import make_session_factory
 from vpn_bot.domain.enums import SubscriptionStatus
 from vpn_bot.integrations.factory import build_provisioner
 from vpn_bot.repositories import VpnBotRepository
+from vpn_bot.services.fulfillment import deliver
 from vpn_bot.services.order_approval import approve_order_and_provision
 from vpn_bot.services.payment_rejection import reject_order_payment
 from vpn_bot.services.retry_provisioning import retry_order_provisioning
@@ -29,7 +30,10 @@ def _format_pending_payment_orders(orders: list[OrderRecord]) -> str:
 
     lines = ["Pending payment review:"]
     for order in orders:
-        lines.append(f"- #{order.id}: customer {order.customer_id}, plan {order.plan_code}")
+        lines.append(
+            f"- #{order.id}: customer {order.customer_id}, plan {order.plan_code} "
+            f"({getattr(order, 'payment_status', 'pending')})"
+        )
     lines.append("\nReply with: Approve Order <id> or Reject Order <id>")
     return "\n".join(lines)
 
@@ -126,48 +130,19 @@ async def _deny_non_admin(message: Message) -> bool:
 
 
 async def _deliver_approved_order(bot, settings: Settings, order: OrderRecord) -> bool:
-    if not order.subscription_id:
-        return False
-    session_factory = make_session_factory(settings)
-    async with session_factory() as session:
-        repo = VpnBotRepository(session)
-        stored_order = await repo.get_order(order.id)
-        if stored_order is None or stored_order.subscription_id is None:
-            return False
-        customer = await repo.get_customer(stored_order.customer_id)
-        subscription = await repo.get_subscription(stored_order.subscription_id)
-        if customer is None or subscription is None or not subscription.subscription_link:
-            return False
-        try:
-            delivery_text = (
-                "✅ <b>VPN package activated</b>\n\n"
-                f"📦 {subscription.plan_code}\n"
-                f"📊 {subscription.quota_gb} GB\n"
-                f"⏳ {subscription.duration_days} days\n\n"
-                f"<code>{subscription.subscription_link}</code>"
-            )
-            await bot.send_message(
-                customer.telegram_user_id,
-                delivery_text,
-            )
-        except Exception as exc:
-            stored_order.delivery_status = "failed"
-            stored_order.delivery_attempts += 1
-            stored_order.delivery_error = str(exc)[:500]
-            await session.commit()
-            return False
-        stored_order.delivery_status = "delivered"
-        stored_order.delivery_attempts += 1
-        stored_order.delivery_error = None
-        await session.commit()
-        return True
+    return await deliver(make_session_factory(settings), bot, order.id)
 
 
-@router.message(lambda m: m.text == "/admin")
+@router.message(lambda m: m.text in {"/admin", "🛠 Admin", "🔵 Admin Dashboard", "Admin Dashboard"})
 async def handle_admin(message: Message) -> None:
     if await _deny_non_admin(message):
         return
     await message.answer("Admin menu", reply_markup=admin_menu())
+    keyboard = dashboard_keyboard(load_settings().public_base_url)
+    if keyboard:
+        await message.answer("Admin Dashboard", reply_markup=keyboard)
+    else:
+        await message.answer("Dashboard requires a configured public HTTPS URL. Telegram controls remain available.")
 
 
 @router.message(lambda m: m.text == "Pending Payments")
@@ -181,7 +156,8 @@ async def handle_pending_payments(message: Message) -> None:
         repo = VpnBotRepository(session)
         orders = await repo.list_pending_payment_orders()
 
-    await message.answer(_format_pending_payment_orders(orders))
+    for start in range(0, max(len(orders), 1), 20):
+        await message.answer(_format_pending_payment_orders(orders[start : start + 20]))
 
 
 @router.message(lambda m: _order_id_for_approval_text(m.text) is not None)
@@ -207,6 +183,9 @@ async def handle_approve_order(message: Message) -> None:
         await message.answer(f"Order #{order_id} was not found.")
         return
 
+    if order.provisioning_status != "provisioned":
+        await message.answer(f"Order #{order.id}: {order.order_status}. Delivery pending or unavailable.")
+        return
     delivered = await _deliver_approved_order(message.bot, settings, order)
 
     await message.answer(
@@ -223,6 +202,7 @@ async def handle_admin_action_callback(query: CallbackQuery) -> None:
     if query.from_user.id not in settings.admin_ids:
         await query.answer("Admin access is restricted.", show_alert=True)
         return
+    await query.answer()
     _, action, raw_order_id = (query.data or "").split(":", 2)
     order_id = int(raw_order_id)
     if action == "approve":
@@ -236,7 +216,10 @@ async def handle_admin_action_callback(query: CallbackQuery) -> None:
                 settings.public_base_url,
             )
         except KeyError:
-            await query.answer("Order not found", show_alert=True)
+            await query.message.answer("Order not found or unavailable")
+            return
+        if order.provisioning_status != "provisioned":
+            await query.message.answer(f"Order #{order.id}: {order.order_status}. Check status before retrying.")
             return
         delivered = await _deliver_approved_order(query.bot, settings, order)
         await query.message.edit_text(f"✅ Order #{order_id} approved\nDelivery: {'sent' if delivered else 'pending'}")
@@ -244,10 +227,9 @@ async def handle_admin_action_callback(query: CallbackQuery) -> None:
         try:
             await reject_order_payment(make_session_factory(settings), order_id, "Rejected by admin from Telegram")
         except KeyError:
-            await query.answer("Order not found", show_alert=True)
+            await query.message.answer("Order not found or unavailable")
             return
         await query.message.edit_text(f"❌ Order #{order_id} rejected")
-    await query.answer()
 
 
 @router.message(lambda m: _order_id_for_rejection_text(m.text) is not None)
@@ -296,6 +278,8 @@ async def handle_retry_provisioning_by_id(message: Message) -> None:
         await message.answer(f"Order #{order_id} was not found.")
         return
 
+    if order.provisioning_status == "provisioned":
+        await _deliver_approved_order(message.bot, settings, order)
     await message.answer(
         f"Order #{order.id} provisioning retried.\nStatus: {order.provisioning_status}\nPlan: {order.plan_code}"
     )
@@ -360,4 +344,16 @@ async def handle_retry_provisioning(message: Message) -> None:
 async def handle_resend_access(message: Message) -> None:
     if await _deny_non_admin(message):
         return
-    await message.answer("Resend access action is scaffolded.")
+    await message.answer("Reply with: Resend Access <order_id>")
+
+
+@router.message(lambda m: _numeric_id_after_prefix(m.text, "resend access ") is not None)
+async def resend_access(message: Message):
+    if await _deny_non_admin(message):
+        return
+    order_id = _numeric_id_after_prefix(message.text, "resend access ")
+    try:
+        sent = await deliver(make_session_factory(load_settings()), message.bot, order_id, resend=True)
+    except KeyError:
+        sent = False
+    await message.answer("Access sent." if sent else "Delivery unavailable. Check the order.")

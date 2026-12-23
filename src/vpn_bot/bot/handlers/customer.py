@@ -1,26 +1,32 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime
+from html import escape
 
 from aiogram import F, Router
 from aiogram.filters import CommandStart
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from sqlalchemy import select
 
 from vpn_bot.bot.i18n import MENU_LABELS, tr
 from vpn_bot.bot.keyboards import (
     language_keyboard,
     main_menu,
+    payment_controls,
     payment_methods_keyboard,
     plans_keyboard,
     support_keyboard,
 )
 from vpn_bot.config import load_settings
-from vpn_bot.db.models import PaymentMethodRecord, SubscriptionRecord
-from vpn_bot.db.session import make_session_factory
+from vpn_bot.db.models import OrderRecord, PaymentMethodRecord, SubscriptionRecord
+from vpn_bot.db.session import make_session_factory, write
 from vpn_bot.integrations.factory import build_provisioner
 from vpn_bot.repositories import VpnBotRepository
+from vpn_bot.services.fulfillment import deliver, reserve_trial
 from vpn_bot.services.order_approval import approve_order_and_provision
 from vpn_bot.services.orders import create_purchase_order
+from vpn_bot.services.payments import available
 
 router = Router(name="customer")
 
@@ -55,7 +61,7 @@ def _format_account_text(subscription: SubscriptionRecord | None, locale: str = 
             f"⏳ {tr(locale, 'သက်တမ်းကုန်မည့်နေ့', 'Expires')}: <b>{subscription.expires_at:%Y-%m-%d}</b>",
             f"📌 Status: <b>{getattr(subscription, 'status', 'active')}</b>",
             "",
-            f"<code>{link}</code>",
+            f"<code>{escape(link)}</code>",
         ]
     )
 
@@ -89,7 +95,7 @@ async def handle_start(message: Message) -> None:
     )
 
 
-ALL_MENU_TEXT = {labels[lang] for labels in MENU_LABELS.values() for lang in ("my", "en")}
+ALL_MENU_TEXT = {labels[lang] for name, labels in MENU_LABELS.items() if name != "orders" for lang in ("my", "en")}
 
 
 @router.message(F.text.in_(ALL_MENU_TEXT))
@@ -106,10 +112,24 @@ async def handle_menu_action(message: Message) -> None:
             )
         elif key in {"account", "usage", "resend"}:
             subscription = await repo.get_latest_subscription_for_telegram_user(customer.telegram_user_id)
+            if subscription:
+                pending_trial = await session.scalar(
+                    select(OrderRecord.id).where(
+                        OrderRecord.subscription_id == subscription.id,
+                        OrderRecord.customer_id == customer.id,
+                        OrderRecord.operation == "trial",
+                        OrderRecord.delivery_status != "delivered",
+                    )
+                )
+                if pending_trial:
+                    await session.close()
+                    if not await deliver(session_factory, message.bot, pending_trial):
+                        await message.answer(tr(locale, "ခဏနေ ပြန်ကြိုးစားပါ။", "Delivery pending. Please retry shortly."))
+                    return
             await message.answer(_format_account_text(subscription, locale))
         elif key == "renew":
             subscription = await repo.get_latest_subscription_for_telegram_user(customer.telegram_user_id)
-            if subscription is None:
+            if subscription is None or subscription.status == "trial":
                 await message.answer(tr(locale, "Renew လုပ်ရန် account မရှိသေးပါ။", "No account is available to renew."))
             else:
                 order = await repo.create_order(customer.id, subscription.plan_code, notes="renewal")
@@ -117,14 +137,7 @@ async def handle_menu_action(message: Message) -> None:
                 order.subscription_id = subscription.id
                 await session.commit()
                 methods = await repo.list_payment_methods()
-                await message.answer(
-                    tr(
-                        locale,
-                        f"🔄 Renewal order <b>#{order.id}</b> အတွက် payment နည်းလမ်းရွေးပါ။",
-                        f"🔄 Choose payment for renewal order <b>#{order.id}</b>.",
-                    ),
-                    reply_markup=payment_methods_keyboard(order.id, methods),
-                )
+                await show_methods(message, order.id, methods, locale)
         elif key == "setup":
             guide_my = (
                 "📱 <b>အသုံးပြုနည်း</b>\n\n"
@@ -174,12 +187,31 @@ async def handle_plan_choice(query: CallbackQuery) -> None:
         if plan is None or not plan.enabled:
             await query.answer("Package not found", show_alert=True)
             return
-        if plan.is_trial and customer.trial_used:
-            await query.message.answer(
-                tr(locale, "ဒီ account က trial အသုံးပြုပြီးပါပြီ။", "This account has already used the trial.")
+    await query.answer()
+    if plan.is_trial:
+        try:
+            order_id = await reserve_trial(session_factory, query.from_user.id, code, settings.admin_ids, query.id)
+            if order_id is None:
+                await query.message.answer(
+                    tr(locale, "ဒီ account က trial အသုံးပြုပြီးပါပြီ။", "This account has already used the trial.")
+                )
+                return
+            approved = await approve_order_and_provision(
+                session_factory,
+                order_id,
+                build_provisioner(settings),
+                datetime.utcnow(),
+                settings.default_node_codes,
+                settings.public_base_url,
             )
-            await query.answer()
-            return
+            if approved.provisioning_status == "provisioned" and await deliver(session_factory, query.bot, order_id):
+                return
+        except Exception as exc:
+            logging.warning("Trial interrupted category=%s", type(exc).__name__)
+        await query.message.answer(
+            tr(locale, "Trial မပြီးသေးပါ။ ခဏနေ ပြန်ကြိုးစားပါ။", "Trial delivery pending. Please retry shortly.")
+        )
+        return
 
     order = await create_purchase_order(
         session_factory,
@@ -189,55 +221,81 @@ async def handle_plan_choice(query: CallbackQuery) -> None:
         username=customer.username,
         default_locale=locale,
     )
-    if plan.is_trial:
-        async with session_factory() as session:
-            repo = VpnBotRepository(session)
-            current = await repo.get_customer_by_telegram_user_id(customer.telegram_user_id)
-            if current:
-                await repo.mark_trial_used(current)
-        approved = await approve_order_and_provision(
-            session_factory,
-            order.id,
-            build_provisioner(settings),
-            datetime.utcnow(),
-            settings.default_node_codes,
-            settings.public_base_url,
-        )
-        async with session_factory() as session:
-            subscription = await session.get(SubscriptionRecord, approved.subscription_id)
-        await query.message.answer(_format_account_text(subscription, locale))
-    else:
-        async with session_factory() as session:
-            methods = await VpnBotRepository(session).list_payment_methods()
-        await query.message.answer(
-            tr(
-                locale,
-                f"💳 Order <b>#{order.id}</b> အတွက် payment နည်းလမ်းရွေးပါ။",
-                f"💳 Choose payment for order <b>#{order.id}</b>.",
-            ),
-            reply_markup=payment_methods_keyboard(order.id, methods),
-        )
-    await query.answer()
-
-
-@router.callback_query(F.data.startswith("payment:"))
-async def handle_payment_method(query: CallbackQuery) -> None:
-    _, session_factory, _, locale = await _customer_context(query)
-    _, raw_order_id, raw_method_id = (query.data or "").split(":", 2)
     async with session_factory() as session:
-        method = await session.get(PaymentMethodRecord, int(raw_method_id))
-    if method is None or not method.enabled:
-        await query.answer("Payment method unavailable", show_alert=True)
-        return
-    payment_header = (
-        f"💳 <b>{method.display_name}</b>\n"
-        f"👤 <code>{method.account_name}</code>\n"
-        f"📞 <code>{method.account_number}</code>\n\n"
-    )
-    payment_my = payment_header + f"ငွေပေးပြီး screenshot ကို ဒီ chat ထဲပို့ပါ။\n🧾 Order: <b>#{raw_order_id}</b>"
-    payment_en = payment_header + f"Pay and send the screenshot in this chat.\n🧾 Order: <b>#{raw_order_id}</b>"
-    await query.message.answer(tr(locale, payment_my, payment_en))
+        methods = await VpnBotRepository(session).list_payment_methods()
+    await show_methods(query.message, order.id, methods, locale)
+
+
+async def show_methods(message, order_id, methods, locale, *, edit=False):
+    rows = payment_methods_keyboard(order_id, methods).inline_keyboard
+    text = tr(locale, f"#{order_id} အတွက် ငွေပေးချေနည်းရွေးပါ။", f"Choose payment for order #{order_id}.")
+    if not methods:
+        text = tr(locale, "ငွေပေးချေနည်း မရှိသေးပါ။ Support ကို ဆက်သွယ်ပါ။", "Payment is unavailable. Please contact support.")
+    rows.extend(payment_controls(order_id, locale))
+    send = message.edit_text if edit else message.answer
+    await send(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+@router.callback_query(F.data.regexp(r"^(payment:[0-9]+:[0-9]+|pay:(change|back|cancel):[0-9]+)$"))
+async def handle_payment_method(query: CallbackQuery) -> None:
     await query.answer()
+    _, factory, customer, locale = await _customer_context(query)
+    prefix, action, last = query.data.split(":")
+    selecting = prefix == "payment"
+    order_id = int(action if selecting else last)
+
+    async def navigate(session):
+        repo = VpnBotRepository(session)
+        order = await session.get(OrderRecord, order_id, with_for_update=True)
+        if (
+            not order
+            or order.customer_id != customer.id
+            or order.payment_status not in {"pending", "awaiting_payment"}
+            or order.order_status not in {"pending_payment", "awaiting_payment"}
+        ):
+            return None
+        if action == "cancel":
+            order.order_status = "cancelled"
+            order.payment_status = "rejected"
+            return "cancel"
+        if action == "back" and not order.payment_method_id:
+            return "plans"
+        if selecting:
+            method = await session.get(PaymentMethodRecord, int(last))
+            latest = await repo.get_latest_order_for_telegram_user(customer.telegram_user_id)
+            if latest.id != order_id or not available(method):
+                return None
+            order.payment_method_id = method.id
+            return method
+        order.payment_method_id = None
+        return await repo.list_payment_methods()
+
+    result = await write(factory, navigate)
+    if result is None:
+        await query.message.answer(
+            tr(locale, "အော်ဒါ သို့မဟုတ် ငွေပေးချေနည်း မရနိုင်ပါ။", "Order or method unavailable. Use your latest order.")
+        )
+    elif result == "cancel":
+        await query.message.edit_text(tr(locale, "အော်ဒါ ပယ်ဖျက်ပြီးပါပြီ။", f"Order #{order_id} cancelled."))
+    elif result == "plans":
+        async with factory() as session:
+            plans = await VpnBotRepository(session).list_enabled_plans()
+        await query.message.edit_text(
+            tr(locale, "Package ရွေးပါ။", "Choose a package."), reply_markup=plans_keyboard(plans, locale)
+        )
+    elif isinstance(result, list):
+        await show_methods(query.message, order_id, result, locale, edit=True)
+    else:
+        method = result
+        header = (
+            f"💳 <b>{escape(method.display_name)}</b>\n👤 <code>{escape(method.account_name)}</code>\n"
+            f"📞 <code>{escape(method.account_number)}</code>\n🧾 #{order_id}\n"
+        )
+        rows = payment_controls(order_id, locale, method.account_number)
+        await query.message.edit_text(
+            header + tr(locale, "ငွေပေးပြီး screenshot ကို ဒီ chat ထဲပို့ပါ။", "Pay and send the screenshot in this chat."),
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        )
 
 
 @router.message(F.photo)
@@ -246,10 +304,19 @@ async def handle_payment_screenshot(message: Message) -> None:
     async with session_factory() as session:
         repo = VpnBotRepository(session)
         order = await repo.get_latest_order_for_telegram_user(customer.telegram_user_id)
-        if order is None or order.payment_status not in {"pending", "under_review"}:
+        if (
+            order is None
+            or order.payment_status not in {"pending", "awaiting_payment", "under_review"}
+            or not order.payment_method_id
+            or not available(await session.get(PaymentMethodRecord, order.payment_method_id))
+        ):
             await message.answer(tr(locale, "Pending order မရှိသေးပါ။", "No pending order was found."))
             return
-        await repo.attach_payment_proof(order.id, message.photo[-1].file_id)
+        try:
+            await repo.attach_payment_proof(order.id, message.photo[-1].file_id, order.payment_method_id)
+        except KeyError:
+            await message.answer(tr(locale, "အော်ဒါ ပြောင်းသွားပါပြီ။", "Order changed. Please check My Orders."))
+            return
     await message.answer(
         tr(
             locale,

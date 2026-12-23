@@ -114,9 +114,9 @@ class ThreeXUIClient:
                 return inbound["id"]
         return None
 
-    async def _add_client(self, inbound_id: int, email: str, total_gb: int, expiry_days: int) -> str:
+    async def _add_client(self, inbound_id: int, email: str, total_gb: int, expiry_days: int, client_uuid: str) -> str:
         """Add client to inbound, return client UUID."""
-        client_uuid = str(uuid.uuid4())
+
         expiry_time = int((datetime.utcnow() + timedelta(days=expiry_days)).timestamp() * 1000)
         client_settings = {
             "id": client_uuid,
@@ -186,6 +186,22 @@ class ThreeXUIClient:
         query = urlencode(params)
         return f"vless://{client_uuid}@{host}:{port}/?{query}#{quote(tag)}"
 
+    @staticmethod
+    def _matches(inbound, email, expected):
+        settings = inbound.get("settings")
+        if isinstance(settings, str):
+            settings = json.loads(settings)
+        if not isinstance(settings, dict) or not isinstance(settings.get("clients"), list):
+            raise ValueError("Cannot verify inbound clients")
+        found = False
+        for client in settings["clients"]:
+            identity = client.get("uuid") or client.get("id")
+            if client.get("email") == email or identity == expected:
+                if found or identity != expected or client.get("email") != email or not client.get("enable", True):
+                    raise ValueError("Conflicting client ownership or status")
+                found = True
+        return found
+
     async def provision_subscription(self, subscription: Subscription) -> str:
         if not self.settings.has_three_x_ui_credentials:
             raise ValueError("3x-ui credentials are required when VPN_BOT_PROVISIONER=3xui")
@@ -193,7 +209,7 @@ class ThreeXUIClient:
         if not self.settings.default_node_codes:
             raise ValueError("No default node codes configured (VPN_BOT_DEFAULT_NODE_CODES)")
 
-        email = f"user-{subscription.customer_id}-{subscription.plan_code}"
+        namespace = uuid.UUID(subscription.provisioning_seed)
         urls = []
 
         for tag in self.settings.default_node_codes:
@@ -201,14 +217,22 @@ class ThreeXUIClient:
             if inbound_id is None:
                 raise ValueError(f"Inbound with tag '{tag}' not found in 3x-ui")
 
-            client_uuid = await self._add_client(
-                inbound_id=inbound_id,
-                email=email,
-                total_gb=subscription.quota_gb,
-                expiry_days=subscription.duration_days,
-            )
-
+            identity = f"{subscription.customer_id}:{subscription.plan_code}:{tag}:{inbound_id}"
+            client_uuid = str(uuid.uuid5(namespace, identity))
+            email = f"user-{subscription.customer_id}-{uuid.uuid5(namespace, 'email:' + identity).hex}"
             inbound = await self._get_inbound_config(inbound_id)
+            if inbound.get("id", inbound_id) != inbound_id:
+                raise ValueError("Unexpected inbound")
+            if not self._matches(inbound, email, client_uuid):
+                try:
+                    await self._add_client(
+                        inbound_id, email, subscription.quota_gb, subscription.duration_days, client_uuid
+                    )
+                except (ValueError, httpx.HTTPError):
+                    # A timed-out POST may have succeeded. Verify both identifiers on this inbound.
+                    inbound = await self._get_inbound_config(inbound_id)
+                    if inbound.get("id", inbound_id) != inbound_id or not self._matches(inbound, email, client_uuid):
+                        raise
             url = self._build_vless_url(inbound, client_uuid, tag)
             urls.append(url)
 

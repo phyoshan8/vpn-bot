@@ -6,6 +6,7 @@ def tr(locale: str, my: str, en: str) -> str:
 
 
 MENU_LABELS = {
+    "orders": {"en": "🧾 My Orders", "my": "🧾 ကျွန်ုပ်၏အော်ဒါများ"},
     "plans": {"my": "💳 Package များ", "en": "💳 Packages"},
     "account": {"my": "👤 အကောင့်", "en": "👤 My Account"},
     "usage": {"my": "📊 အသုံးပြုမှု", "en": "📊 Usage"},

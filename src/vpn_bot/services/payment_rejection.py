@@ -3,7 +3,6 @@ from __future__ import annotations
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vpn_bot.db.models import OrderRecord
-from vpn_bot.repositories import VpnBotRepository
 
 
 async def reject_order_payment(
@@ -11,9 +10,16 @@ async def reject_order_payment(
     order_id: int,
     notes: str | None = None,
 ) -> OrderRecord:
-    async with session_factory() as session:
-        repo = VpnBotRepository(session)
-        order = await repo.get_order(order_id)
-        if order is None:
-            raise KeyError(f"Unknown order id: {order_id}")
-        return await repo.mark_order_rejected(order, notes=notes)
+    from vpn_bot.db.session import write
+
+    async def reject(session):
+        order = await session.get(OrderRecord, order_id, with_for_update=True)
+        if not order or order.payment_status == "approved" or order.provisioning_status == "provisioned":
+            raise KeyError(order_id)
+        order.payment_status = "rejected"
+        order.order_status = "cancelled"
+        if notes:
+            order.notes = notes
+        return order
+
+    return await write(session_factory, reject)
