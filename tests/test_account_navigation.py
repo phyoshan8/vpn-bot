@@ -93,9 +93,10 @@ async def test_expired_trial_order_20(store, telegram, status, days):
     order, sub = await seed(store, status, days, "trial_5gb_3d")
     await my_orders(telegram.message("My Orders"))
     text = telegram.sent.await_args.args[0]
-    assert "#20 " in text and "Free trial · 3 days · 5 GB" in text and "Expired" in text
-    assert all(word not in text for word in ("trial_", "ejected", "approved", "provisioned", "delivered"))
-    assert "သက်တမ်းကုန်ပြီ" in order_text(order, sub, "my")
+    assert "#20 " in text and "Free trial · 3 days · 5 GB" in text and "Payment rejected" in text
+    assert "Expired on" not in text
+    assert all(word not in text for word in ("trial_", "approved", "provisioned", "delivered"))
+    assert "ငွေပေးချေမှု ငြင်းပယ်ထားသည်" in order_text(order, sub, "my")
     assert "အခမဲ့စမ်းသပ်ခွင့်" in order_text(order, sub, "my")
     await router.callback_query.trigger(telegram.callback("account"), bot=telegram.bot)
     assert "Expired" in telegram.sent.await_args.args[0]
@@ -131,7 +132,7 @@ async def test_stale_preparing_is_not_presented_as_preparing(store, telegram):
     async with store() as session:
         session.add(order)
         await session.commit()
-    assert "Setup stalled" in order_text(order, sub, "en")
+    assert "Payment rejected" in order_text(order, sub, "en")
     assert "test.invalid" not in str(telegram.sent.await_args)
     assert "menu:renew" not in str(telegram.sent.await_args)
 

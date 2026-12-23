@@ -8,7 +8,7 @@ action decisions.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -44,7 +44,7 @@ def lifecycle(order: Any, subscription: Any = None) -> OrderLifecycle:
         return OrderLifecycle.REJECTED
     if getattr(order, "order_status", "") == "cancelled":
         return OrderLifecycle.CANCELLED
-    if getattr(order, "order_status", "") == "expired" or (
+    if getattr(order, "order_status", "") == "expired" or _trial_expired_without_subscription(order, subscription) or (
         subscription is not None
         and (
             getattr(subscription, "status", "") == "expired"
@@ -55,6 +55,14 @@ def lifecycle(order: Any, subscription: Any = None) -> OrderLifecycle:
     if getattr(order, "delivery_status", "pending") == "delivered":
         return OrderLifecycle.ACTIVE
     if getattr(order, "provisioning_status", "") == "failed" or getattr(order, "order_status", "") == "failed":
+        return OrderLifecycle.FAILED
+    created_at = getattr(order, "created_at", None)
+    if (
+        created_at is not None
+        and getattr(order, "provisioning_status", "not_started") != "provisioned"
+        and getattr(order, "delivery_status", "pending") != "delivered"
+        and created_at <= datetime.utcnow() - timedelta(hours=24)
+    ):
         return OrderLifecycle.FAILED
     if (
         getattr(order, "provisioning_status", "not_started") == "provisioned"
@@ -68,6 +76,18 @@ def lifecycle(order: Any, subscription: Any = None) -> OrderLifecycle:
     ) in {"pending_payment", "awaiting_payment"}:
         return OrderLifecycle.AWAITING_PAYMENT
     return OrderLifecycle.PROVISIONING
+
+
+def _trial_expired_without_subscription(order: Any, subscription: Any = None) -> bool:
+    """Infer expiry for delivered trial rows whose legacy FK is missing."""
+    if subscription is not None or getattr(order, "delivery_status", "") != "delivered":
+        return False
+    try:
+        plan = find_plan(getattr(order, "plan_code", ""))
+    except KeyError:
+        return False
+    created_at = getattr(order, "created_at", None)
+    return bool(plan.is_trial and created_at and created_at + timedelta(days=plan.duration_days) <= datetime.utcnow())
 
 
 _LABELS = {
@@ -86,18 +106,15 @@ _LABELS = {
 def order_view(order: Any, locale: str = "en", subscription: Any = None) -> OrderView:
     state = lifecycle(order, subscription)
     label = _LABELS[state][0 if locale == "my" else 1]
-    if state is OrderLifecycle.REJECTED and getattr(order, "payment_status", "") == "rejected":
+    if state is OrderLifecycle.REJECTED:
         label = "ငွေပေးချေမှု ငြင်းပယ်ထားသည်" if locale == "my" else "Payment rejected"
-    elif subscription is not None and (
+    elif subscription is not None and state is not OrderLifecycle.REJECTED and (
         getattr(subscription, "status", "") == "expired"
         or getattr(subscription, "expires_at", datetime.max) <= datetime.utcnow()
     ):
         label = "သက်တမ်းကုန်ပြီ" if locale == "my" else "Expired"
-    elif subscription is not None and getattr(order, "created_at", None) is not None:
-        from vpn_bot.bot.display import stale_preparing
-
-        if stale_preparing(order):
-            label = "ဖွင့်မရသေးပါ။ အကူအညီတောင်းပါ။" if locale == "my" else "Setup stalled · Contact support"
+    elif state is OrderLifecycle.FAILED and getattr(order, "created_at", None) is not None:
+        label = "ဖွင့်မရသေးပါ။ အကူအညီတောင်းပါ။" if locale == "my" else "Setup stalled · Contact support"
     return OrderView(
         state,
         label,

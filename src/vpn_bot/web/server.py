@@ -121,8 +121,8 @@ async def summary(request: web.Request) -> web.Response:
         )
 
 
-def _order_payload(order: OrderRecord) -> dict:
-    view = order_view(order)
+def _order_payload(order: OrderRecord, subscription: SubscriptionRecord | None = None) -> dict:
+    view = order_view(order, subscription=subscription)
     plan_label, amount_minor, currency = plan_details(order.plan_code)
     return {
         "id": order.id,
@@ -148,8 +148,8 @@ def _order_payload(order: OrderRecord) -> dict:
 async def orders(request: web.Request) -> web.Response:
     settings: Settings = request.app[SETTINGS_KEY]
     async with make_session_factory(settings)() as session:
-        rows = await VpnBotRepository(session).list_orders()
-        return _json({"ok": True, "orders": [_order_payload(row) for row in rows]})
+        rows = await VpnBotRepository(session).list_orders_with_subscriptions()
+        return _json({"ok": True, "orders": [_order_payload(order, subscription) for order, subscription in rows]})
 
 
 async def customers(request: web.Request) -> web.Response:

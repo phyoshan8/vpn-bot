@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from vpn_bot.bot.i18n import tr
-from vpn_bot.domain.order_lifecycle import order_view
+from vpn_bot.domain.order_lifecycle import OrderLifecycle, order_view
 
 
 def trial(code):
@@ -66,14 +66,14 @@ def expiry_text(sub, locale):
 
 
 def status(sub, locale, order=None):
+    if order and (order.order_status == "rejected" or order.payment_status == "rejected"):
+        return tr(locale, "ငွေပေးချေမှု ငြင်းပယ်ထားသည်", "Payment rejected")
     if order and order.order_status == "expired":
         return tr(locale, "သက်တမ်းကုန်ပြီ", "Expired")
     if expired(sub) and (not order or (order.order_status == "rejected" and sub and trial(sub.plan_code))):
         return tr(locale, "သက်တမ်းကုန်ပြီ", "Expired")
     if stale_preparing(order):
         return tr(locale, "ဖွင့်မရသေးပါ။ အကူအညီတောင်းပါ။", "Setup stalled · Contact support")
-    if order and (order.order_status == "rejected" or order.payment_status == "rejected"):
-        return tr(locale, "ငွေပေးချေမှု ငြင်းပယ်ထားသည်", "Payment rejected")
     if expired(sub):
         return tr(locale, "သက်တမ်းကုန်ပြီ", "Expired")
     if order:
@@ -108,6 +108,8 @@ def order_text(order, sub, locale):
         f"#{order.id} · {yangon(order.created_at):%Y-%m-%d %H:%M} Asia/Yangon · {name}",
         order_view(order, locale, sub).label,
     ]
-    if sub and order.payment_status != "rejected" and (expired(sub) or order.provisioning_status == "provisioned"):
+    if sub and order_view(order, subscription=sub).lifecycle is not OrderLifecycle.REJECTED and (
+        expired(sub) or order.provisioning_status == "provisioned"
+    ):
         lines.append(expiry_text(sub, locale))
     return "\n".join(filter(None, lines))

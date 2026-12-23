@@ -253,6 +253,15 @@ class VpnBotRepository:
         result = await self.session.execute(select(OrderRecord).order_by(OrderRecord.id.desc()).limit(limit))
         return list(result.scalars().all())
 
+    async def list_orders_with_subscriptions(self, limit: int = 500):
+        result = await self.session.execute(
+            select(OrderRecord, SubscriptionRecord)
+            .outerjoin(SubscriptionRecord, SubscriptionRecord.id == OrderRecord.subscription_id)
+            .order_by(OrderRecord.id.desc())
+            .limit(limit)
+        )
+        return list(result)
+
     async def list_subscriptions(self, limit: int = 500) -> list[SubscriptionRecord]:
         result = await self.session.execute(
             select(SubscriptionRecord).order_by(SubscriptionRecord.id.desc()).limit(limit)
