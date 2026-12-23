@@ -38,28 +38,34 @@ class OrderView:
 
 
 def lifecycle(order: Any) -> OrderLifecycle:
+    # Legacy columns are inconsistent; evaluate them in this fixed precedence.
     if getattr(order, "payment_status", "pending") == "rejected" or getattr(order, "order_status", "") == "rejected":
         return OrderLifecycle.REJECTED
     if getattr(order, "order_status", "") == "cancelled":
         return OrderLifecycle.CANCELLED
     if getattr(order, "order_status", "") == "expired":
         return OrderLifecycle.EXPIRED
+    if getattr(order, "provisioning_status", "") == "failed" or getattr(order, "order_status", "") == "failed":
+        return OrderLifecycle.FAILED
+    if (
+        getattr(order, "order_status", "") == "active"
+        and getattr(order, "payment_status", "") == "approved"
+        and getattr(order, "provisioning_status", "") == "provisioned"
+        and getattr(order, "delivery_status", "pending") == "delivered"
+    ):
+        return OrderLifecycle.ACTIVE
+    if (
+        getattr(order, "provisioning_status", "not_started") == "provisioned"
+        and getattr(order, "delivery_status", "pending") != "delivered"
+    ):
+        return OrderLifecycle.DELIVERY
     if getattr(order, "payment_status", "") == "under_review" or getattr(order, "order_status", "") == "payment_review":
         return OrderLifecycle.PAYMENT_REVIEW
     if getattr(order, "payment_status", "pending") in {"pending", "awaiting_payment"} or getattr(
         order, "order_status", ""
     ) in {"pending_payment", "awaiting_payment"}:
         return OrderLifecycle.AWAITING_PAYMENT
-    if getattr(order, "provisioning_status", "") == "failed" or getattr(order, "order_status", "") == "failed":
-        return OrderLifecycle.FAILED
-    if (
-        getattr(order, "provisioning_status", "not_started") != "provisioned"
-        or getattr(order, "order_status", "") == "provisioning"
-    ):
-        return OrderLifecycle.PROVISIONING
-    if getattr(order, "delivery_status", "pending") != "delivered":
-        return OrderLifecycle.DELIVERY
-    return OrderLifecycle.ACTIVE
+    return OrderLifecycle.PROVISIONING
 
 
 _LABELS = {
@@ -90,14 +96,15 @@ def pending_states(order: Any) -> bool:
 
 
 def pending_filter():
+    # SQL mirror of the only actionable lifecycle states. Terminal/failed rows
+    # are excluded explicitly so malformed legacy combinations cannot leak in.
     return and_(
-        OrderRecord.order_status.notin_(["cancelled", "rejected", "expired", "failed"]),
+        OrderRecord.order_status.notin_(["cancelled", "rejected", "expired", "failed", "active", "provisioning"]),
+        OrderRecord.payment_status != "rejected",
+        OrderRecord.provisioning_status != "failed",
         or_(
-            OrderRecord.payment_status.in_(["pending", "under_review", "awaiting_payment"]),
-            and_(
-                OrderRecord.order_status.in_(["pending_payment", "awaiting_payment", "payment_review"]),
-                OrderRecord.payment_status != "approved",
-            ),
+            OrderRecord.payment_status.in_(["pending", "awaiting_payment", "under_review"]),
+            OrderRecord.order_status.in_(["pending_payment", "awaiting_payment", "payment_review"]),
         ),
     )
 
