@@ -84,9 +84,7 @@ def _webhook_app(settings: Settings) -> web.Application:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = load_settings(load_env_file=True)
-    logging.info(
-        "VPN bot version commit=%s cwd=%s update_mode=%s", _revision(), os.getcwd(), settings.update_mode
-    )
+    logging.info("VPN bot version commit=%s cwd=%s update_mode=%s", _revision(), os.getcwd(), settings.update_mode)
     if settings.update_mode == "webhook":
         web.run_app(_webhook_app(settings), host=settings.listen_host, port=settings.listen_port)
         return
