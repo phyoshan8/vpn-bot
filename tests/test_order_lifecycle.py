@@ -113,3 +113,44 @@ def test_subscription_expiry_precedes_delivered():
     row = order(order_status="active", provisioning_status="provisioned", delivery_status="delivered")
     subscription = SimpleNamespace(status="active", expires_at=datetime.utcnow() - timedelta(seconds=1))
     assert order_view(row, subscription=subscription).lifecycle is OrderLifecycle.EXPIRED
+
+
+def test_rejected_precedes_expired_subscription_label():
+    row = order(order_status="rejected", payment_status="pending", delivery_status="delivered")
+    subscription = SimpleNamespace(status="expired", expires_at=datetime.utcnow() - timedelta(days=1))
+    view = order_view(row, subscription=subscription)
+    assert view.lifecycle is OrderLifecycle.REJECTED
+    assert view.label == "Payment rejected"
+
+
+def test_unlinked_delivered_trial_expires_from_plan_duration():
+    row = order(
+        plan_code="trial_5gb_3d",
+        order_status="active",
+        provisioning_status="provisioned",
+        delivery_status="delivered",
+        created_at=datetime.utcnow() - timedelta(days=4),
+    )
+    assert order_view(row).lifecycle is OrderLifecycle.EXPIRED
+
+
+@pytest.mark.parametrize("order_id", [1, 6, 7])
+def test_stale_order_and_expired_delivered_trials_are_not_actionable(order_id):
+    now = datetime.utcnow()
+    row = order(order_status="active", provisioning_status="provisioned", delivery_status="delivered")
+    if order_id == 1:
+        row = order(order_status="approved", payment_status="approved", created_at=now - timedelta(days=30))
+        expected = OrderLifecycle.FAILED
+        sub = None
+    else:
+        expected = OrderLifecycle.EXPIRED
+        sub = SimpleNamespace(status="trial", expires_at=now - timedelta(days=1))
+    view = order_view(row, subscription=sub)
+    assert view.lifecycle is expected
+    assert view.actionable is False
+
+
+def test_delivered_not_expired_remains_active():
+    row = order(order_status="active", provisioning_status="provisioned", delivery_status="delivered")
+    sub = SimpleNamespace(status="active", expires_at=datetime.utcnow() + timedelta(days=1))
+    assert order_view(row, subscription=sub).lifecycle is OrderLifecycle.ACTIVE

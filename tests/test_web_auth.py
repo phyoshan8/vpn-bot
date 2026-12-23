@@ -118,7 +118,7 @@ async def test_dashboard_orders_exclude_rejected_and_include_amount_fields(store
         assert rows[rejected_id]["actionable"] is False
         assert rows[good_id]["amount_display"] == "3,000 MMK"
         assert rows[good_id]["plan_label"]
-        assert rows[rejected_id]["status_label"] == "Rejected"
+        assert rows[rejected_id]["status_label"] == "Payment rejected"
 
 
 async def test_telegram_and_dashboard_approval_share_claim(store):
