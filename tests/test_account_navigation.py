@@ -99,9 +99,11 @@ async def test_expired_trial_order_20(store, telegram, status, days):
     await router.callback_query.trigger(telegram.callback("account"), bot=telegram.bot)
     assert "Expired" in telegram.sent.await_args.args[0]
 
+
 @pytest.mark.parametrize("text", ["🧾 ကျွန်ုပ်၏အော်ဒါများ", "My Orders", "📦 My Orders", "ကျွန်ုပ်၏ အော်ဒါများ", "အော်ဒါများ"])
 def test_reply_keyboard_my_orders_labels_are_handled(text):
     assert is_history(text)
+
 
 async def test_stale_preparing_is_not_presented_as_preparing(store, telegram):
     order, sub = await seed(store, "active", 2)

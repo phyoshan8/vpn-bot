@@ -29,6 +29,7 @@ def plan_name(code, locale, sub=None, *, free=False):
 def expired(sub):
     return sub is not None and (sub.status == "expired" or sub.expires_at <= datetime.utcnow())
 
+
 def stale_preparing(order, now=None):
     now = now or datetime.utcnow()
     return bool(
@@ -37,6 +38,7 @@ def stale_preparing(order, now=None):
         and order.delivery_status != "delivered"
         and order.created_at <= now - timedelta(hours=24)
     )
+
 
 def yangon(dt):
     return dt.replace(tzinfo=UTC).astimezone(ZoneInfo("Asia/Yangon"))
