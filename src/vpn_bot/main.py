@@ -11,6 +11,7 @@ from aiogram.enums import ParseMode
 from aiohttp import web
 
 from vpn_bot.bot.router import build_router
+from vpn_bot.bot.keyboards import admin_dashboard_url
 from vpn_bot.config import Settings, load_settings, public_origin
 from vpn_bot.db.session import init_db
 from vpn_bot.jobs.runner import lifecycle_worker
@@ -61,6 +62,11 @@ def _webhook_app(settings: Settings) -> web.Application:
     async def startup(_: web.Application) -> None:
         await init_db(settings)
         await dispatcher.emit_startup(bot=bot)
+        from aiogram.types import MenuButtonWebApp, WebAppInfo
+        menu = MenuButtonWebApp(text="🔵 Admin Dashboard", web_app=WebAppInfo(url=admin_dashboard_url()))
+        for admin_id in settings.admin_ids:
+            await bot.set_chat_menu_button(chat_id=admin_id, menu_button=menu)
+        await bot.set_chat_menu_button(menu_button=menu)
         app[worker_key] = asyncio.create_task(lifecycle_worker(settings, bot), name="lifecycle-worker")
         if origin:
             await bot.set_webhook(

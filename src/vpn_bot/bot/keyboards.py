@@ -3,6 +3,16 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardBu
 from vpn_bot.bot.i18n import label
 from vpn_bot.services.payments import available
 
+ADMIN_DASHBOARD_BASE_URL = "https://admin-api.pyaephyoshan.it.com"
+
+
+def admin_dashboard_url() -> str:
+    import hashlib
+    from pathlib import Path
+    static_root = Path(__file__).resolve().parents[1] / "web" / "static"
+    digest = hashlib.sha256((static_root / "app.js").read_bytes()).hexdigest()[:12]
+    return f"{ADMIN_DASHBOARD_BASE_URL}/admin?v={digest}"
+
 
 def main_menu(locale: str = "my", admin: bool = False) -> ReplyKeyboardMarkup:
     rows = [
@@ -75,9 +85,6 @@ def support_keyboard(locale: str, support_url: str) -> InlineKeyboardMarkup:
 
 
 def dashboard_keyboard(base_url):
-    import hashlib
-    from pathlib import Path
-
     from aiogram.types import WebAppInfo
 
     from vpn_bot.config import public_origin
@@ -85,10 +92,8 @@ def dashboard_keyboard(base_url):
     url = public_origin(base_url)
     if not url:
         return None
-    static_root = Path(__file__).resolve().parents[1] / "web" / "static"
-    asset_hash = hashlib.sha256((static_root / "app.js").read_bytes()).hexdigest()[:12]
     button = InlineKeyboardButton(
-        text="🔵 Admin Dashboard", style="primary", web_app=WebAppInfo(url=f"{url}/admin?v={asset_hash}")
+        text="🔵 Admin Dashboard", style="primary", web_app=WebAppInfo(url=admin_dashboard_url())
     )
     return InlineKeyboardMarkup(inline_keyboard=[[button]])
 
