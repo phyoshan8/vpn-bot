@@ -27,6 +27,7 @@ from vpn_bot.bot.keyboards import (
 from vpn_bot.config import load_settings
 from vpn_bot.db.models import OrderRecord, PaymentMethodRecord, SubscriptionRecord
 from vpn_bot.db.session import make_session_factory, write
+from vpn_bot.domain.order_lifecycle import pending_states
 from vpn_bot.integrations.factory import build_provisioner
 from vpn_bot.repositories import VpnBotRepository
 from vpn_bot.services.fulfillment import deliver, reserve_trial
@@ -334,16 +335,10 @@ async def handle_payment_method(query: CallbackQuery) -> None:
     async def navigate(session):
         repo = VpnBotRepository(session)
         order = await session.get(OrderRecord, order_id, with_for_update=True)
-        if (
-            not order
-            or order.customer_id != customer.id
-            or order.payment_status not in {"pending", "awaiting_payment"}
-            or order.order_status not in {"pending_payment", "awaiting_payment"}
-        ):
+        if not order or order.customer_id != customer.id or not pending_states(order):
             return None
         if action == "cancel":
             order.order_status = "cancelled"
-            order.payment_status = "rejected"
             return "cancel"
         if action == "back" and not order.payment_method_id:
             return "plans"
@@ -393,7 +388,7 @@ async def handle_payment_screenshot(message: Message) -> None:
         order = await repo.get_latest_order_for_telegram_user(customer.telegram_user_id)
         if (
             order is None
-            or order.payment_status not in {"pending", "awaiting_payment", "under_review"}
+            or not pending_states(order)
             or not order.payment_method_id
             or not available(await session.get(PaymentMethodRecord, order.payment_method_id))
         ):
