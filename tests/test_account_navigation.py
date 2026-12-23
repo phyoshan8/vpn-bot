@@ -9,6 +9,7 @@ from aiogram.types import CallbackQuery, Message
 from vpn_bot.bot.display import order_text
 from vpn_bot.bot.handlers.customer import router
 from vpn_bot.bot.handlers.history import is_history, my_orders
+from vpn_bot.bot.router import build_router
 from vpn_bot.db.models import OrderRecord, SubscriptionRecord
 from vpn_bot.repositories import VpnBotRepository
 
@@ -114,6 +115,12 @@ async def test_expired_trial_order_20(store, telegram, status, days):
 )
 def test_reply_keyboard_my_orders_labels_are_handled(text):
     assert is_history(text)
+
+
+def test_fallback_is_after_customer_routers():
+    root = build_router()
+    assert not root.message.handlers
+    assert root.sub_routers[-1].name == "fallback"
 
 
 async def test_stale_preparing_is_not_presented_as_preparing(store, telegram):

@@ -23,10 +23,15 @@ def build_router() -> Router:
     root.include_router(customer_router)
     root.include_router(admin_router)
 
-    @root.message()
+    fallback_router = Router(name="fallback")
+
+    @fallback_router.message()
     async def unhandled_message(message):
         await message.answer(
             "မီနူးမှ ရွေးချယ်ပါ။ /orders သို့မဟုတ် My Orders ကို စမ်းကြည့်ပါ။\nPlease choose a menu option or try My Orders."
         )
 
+    # Root handlers run before included routers in aiogram. Keep the catch-all
+    # in a child router so registered command/text handlers get first refusal.
+    root.include_router(fallback_router)
     return root
