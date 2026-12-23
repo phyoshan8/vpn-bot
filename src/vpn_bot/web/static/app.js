@@ -13,7 +13,8 @@ async function api(path,options={}){
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),12000);
   try{
-    const res=await fetch(path,{...options,signal:controller.signal,headers:{
+    const separator=path.includes('?')?'&':'?';
+    const res=await fetch(`${path}${separator}v=${Date.now()}`,{...options,signal:controller.signal,cache:'no-store',headers:{
       'Content-Type':'application/json','Authorization':authorization,...(options.headers||{})
     }});
     if(res.status===401||res.status===403)throw new Error('Access denied or expired. Reopen from an authorized Telegram account.');

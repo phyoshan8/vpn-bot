@@ -50,3 +50,4 @@ async def test_webhook_and_dashboard_same_listener(store, monkeypatch):
         assert (await (await client.get("/admin-api/health")).json())["mode"] == "webhook"
         assert (await client.get("/admin-api/summary")).status == 401
         assert (await client.post("/telegram/webhook")).status == 403
+        assert (await client.get("/admin")).headers["Cache-Control"] == "no-store, no-cache, must-revalidate, max-age=0"

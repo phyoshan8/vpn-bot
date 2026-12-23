@@ -57,7 +57,10 @@ async def admin_auth_middleware(request: web.Request, handler):
         return _json({"ok": False, "error": "unauthorized"}, 401)
     request[ADMIN_KEY] = admin_id
     try:
-        return await handler(request)
+        response = await handler(request)
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        return response
     except OperationalError:
         return _json({"ok": False, "error": "database_temporarily_unavailable"}, 503)
 
@@ -430,7 +433,12 @@ async def admin_index(request: web.Request) -> web.FileResponse:
     for asset in ("app.js", "styles.css"):
         digest = hashlib.sha256((WEB_ROOT / asset).read_bytes()).hexdigest()[:12]
         index = index.replace(f'/admin/static/{asset}"', f'/admin/static/{asset}?v={digest}"')
-    return web.Response(text=index, content_type="text/html", charset="utf-8")
+    return web.Response(
+        text=index,
+        content_type="text/html",
+        charset="utf-8",
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache"},
+    )
 
 
 def create_web_app(settings: Settings, bot: Bot, dispatcher: Dispatcher) -> web.Application:
