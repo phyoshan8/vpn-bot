@@ -117,12 +117,10 @@ async def summary(request: web.Request) -> web.Response:
 
 
 def _order_payload(order: OrderRecord) -> dict:
-    actionable = order.order_status not in {
-        "cancelled",
-        "rejected",
-        "expired",
-        "failed",
-    } and order.payment_status not in {"approved", "rejected"}
+    actionable = order.order_status not in {"cancelled", "rejected", "expired", "failed"} and (
+        order.payment_status in {"pending", "under_review", "awaiting_payment"}
+        or (order.order_status == "awaiting_payment" and order.payment_status not in {"approved", "rejected"})
+    )
     return {
         "id": order.id,
         "customer_id": order.customer_id,

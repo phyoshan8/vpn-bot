@@ -7,7 +7,7 @@ from aiogram import F, Router
 from aiogram.types import InlineKeyboardButton
 
 from vpn_bot.bot.display import order_text
-from vpn_bot.bot.i18n import tr
+from vpn_bot.bot.i18n import MENU_LABELS, tr
 from vpn_bot.bot.keyboards import customer_actions
 from vpn_bot.config import load_settings
 from vpn_bot.db.session import make_session_factory
@@ -17,9 +17,11 @@ router = Router(name="history")
 
 
 def is_history(text):
+    if text in {MENU_LABELS["orders"][locale] for locale in ("my", "en")}:
+        return True
     cleaned = re.sub(r"[^a-z\u1000-\u109f]", "", unicodedata.normalize("NFC", text or "").lower())
     return cleaned in {"orders", "myorders", "ကျွန်ုပ်၏အော်ဒါများ", "အော်ဒါများ", "မိမိ၏အော်ဒါများ"} or (
-        (text or "").strip().lower() == "/orders"
+        (text or "").strip().lower() in {"/orders", "/myorders"}
     )
 
 

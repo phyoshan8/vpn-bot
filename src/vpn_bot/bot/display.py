@@ -65,12 +65,16 @@ def expiry_text(sub, locale):
 
 
 def status(sub, locale, order=None):
-    if order and order.payment_status == "rejected" and not (sub and trial(sub.plan_code)):
-        return tr(locale, "ငွေပေးချေမှု ငြင်းပယ်ထားသည်", "Payment rejected")
-    if expired(sub) or (order and order.order_status == "expired"):
+    if order and order.order_status == "expired":
+        return tr(locale, "သက်တမ်းကုန်ပြီ", "Expired")
+    if expired(sub) and (not order or (order.order_status == "rejected" and sub and trial(sub.plan_code))):
         return tr(locale, "သက်တမ်းကုန်ပြီ", "Expired")
     if stale_preparing(order):
         return tr(locale, "ဖွင့်မရသေးပါ။ အကူအညီတောင်းပါ။", "Setup stalled · Contact support")
+    if order and (order.order_status == "rejected" or order.payment_status == "rejected"):
+        return tr(locale, "ငွေပေးချေမှု ငြင်းပယ်ထားသည်", "Payment rejected")
+    if expired(sub):
+        return tr(locale, "သက်တမ်းကုန်ပြီ", "Expired")
     if order:
         if order.order_status == "cancelled":
             return tr(locale, "ပယ်ဖျက်ပြီး", "Cancelled")
