@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import logging
+import re
+import unicodedata
 from datetime import datetime
+from functools import partial
 from html import escape
 
 from aiogram import F, Router
@@ -9,8 +13,10 @@ from aiogram.filters import CommandStart
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from sqlalchemy import select
 
+from vpn_bot.bot.display import access_link, expired, expiry_text, plan_name, status, trial
 from vpn_bot.bot.i18n import MENU_LABELS, tr
 from vpn_bot.bot.keyboards import (
+    customer_actions,
     language_keyboard,
     main_menu,
     payment_controls,
@@ -45,25 +51,112 @@ def _plan_code_for_purchase_text(text: str | None) -> str | None:
 
 def _format_account_text(subscription: SubscriptionRecord | None, locale: str = "en") -> str:
     if subscription is None:
-        return tr(
-            locale,
-            "လက်ရှိ active subscription မရှိသေးပါ။ Package များမှ စတင်ဝယ်ယူနိုင်ပါတယ်။",
-            "No active subscription found. Use View Plans to start a purchase.",
+        return tr(locale, "အကောင့် မရှိသေးပါ။ ဝယ်ရန်ကို နှိပ်ပါ။", "No subscription yet. Tap Buy to choose a plan.")
+    lines = [
+        tr(locale, "👤 <b>သင့်အကောင့်</b>", "👤 <b>My Account</b>"),
+        f"📦 {tr(locale, 'အစီအစဉ်', 'Plan')}: <b>{plan_name(subscription.plan_code, locale, subscription)}</b>",
+        f"📊 {tr(locale, 'အသုံးပြုမှု', 'Usage')}: <b>{subscription.used_gb} / {subscription.quota_gb} GB</b>",
+        "📌 " + status(subscription, locale),
+        expiry_text(subscription, locale),
+    ]
+    link = access_link(subscription)
+    if link:
+        lines.append(f"<code>{escape(link)}</code>")
+    elif not expired(subscription) and subscription.status in {"active", "trial"}:
+        lines.append(tr(locale, "လင့်ခ် မရရှိသေးပါ။ အကူအညီတောင်းပါ။", "Link unavailable. Contact support."))
+    return "\n".join(filter(None, lines))
+
+
+def is_account(text):
+    cleaned = re.sub(r"[^a-z\u1000-\u109f]", "", unicodedata.normalize("NFC", text or "").lower())
+    return cleaned in {
+        "account",
+        "myaccount",
+        "vpnaccount",
+        "myvpnaccount",
+        "အကောင့်",
+        "အကောင့်",
+        "ကျွန်ုပ်၏အကောင့်",
+        "ကျွန်ုပ်အကောင့်",
+        "မိမိအကောင့်",
+        "မိမိ၏အကောင့်",
+        "သင့်အကောင့်",
+    }
+
+
+async def show_account(event, message):
+    locale = "my"
+    # Never publish a key in a group or an inline message shared with other users.
+    if not hasattr(message, "answer") or getattr(getattr(message, "chat", None), "type", "private") != "private":
+        answer = partial(event.bot.send_message, event.from_user.id)
+    else:
+        answer = message.answer
+    try:
+        settings = load_settings()
+        locale = settings.default_locale
+        factory = make_session_factory(settings)
+        pending = None
+        async with asyncio.timeout(5), factory() as session:
+            repo = VpnBotRepository(session)
+            customer = await repo.get_customer_by_telegram_user_id(event.from_user.id)
+            if customer:
+                locale = customer.locale
+            sub = await repo.get_latest_subscription_for_telegram_user(event.from_user.id)
+            if sub and access_link(sub):
+                pending = await session.scalar(
+                    select(OrderRecord.id).where(
+                        OrderRecord.subscription_id == sub.id,
+                        OrderRecord.customer_id == customer.id,
+                        OrderRecord.operation == "trial",
+                        OrderRecord.delivery_status != "delivered",
+                    )
+                )
+        if pending:
+            if not await deliver(factory, event.bot, pending):
+                await answer(tr(locale, "ခဏနေ ပြန်ကြိုးစားပါ။", "Delivery pending. Please retry shortly."))
+            return
+        markup = customer_actions(
+            locale, link=access_link(sub), renew=bool(sub and not trial(sub.plan_code) and sub.status != "trial")
         )
-    link = subscription.subscription_link or tr(
-        locale, "Link ပြင်ဆင်နေဆဲပါ။ Support ကိုဆက်သွယ်ပါ။", "Not delivered yet. Please contact support."
-    )
-    return "\n".join(
-        [
-            tr(locale, "👤 <b>သင့်အကောင့်</b>", "👤 <b>My Account</b>"),
-            f"📦 {tr(locale, 'Package', 'Plan')}: <b>{subscription.plan_code}</b>",
-            f"📊 {tr(locale, 'အသုံးပြုမှု', 'Usage')}: <b>{subscription.used_gb} / {subscription.quota_gb} GB</b>",
-            f"⏳ {tr(locale, 'သက်တမ်းကုန်မည့်နေ့', 'Expires')}: <b>{subscription.expires_at:%Y-%m-%d}</b>",
-            f"📌 Status: <b>{getattr(subscription, 'status', 'active')}</b>",
-            "",
-            f"<code>{escape(link)}</code>",
-        ]
-    )
+        await asyncio.wait_for(answer(_format_account_text(sub, locale), reply_markup=markup), 10)
+    except Exception as exc:
+        logging.warning("Account response failed category=%s", type(exc).__name__)
+        text = tr(locale, "အကောင့် ကြည့်ရန် ခဏနေ ပြန်ကြိုးစားပါ။", "Could not load your account. Please try again shortly.")
+        await answer(text, parse_mode=None)
+
+
+ACCOUNT_CALLBACKS = {
+    "account",
+    "my_account",
+    "myaccount",
+    "menu:account",
+    "menu:my_account",
+    "menu_account",
+    "customer:account",
+    "show_account",
+    "account_info",
+    "nav:my_account",
+    "account:view",
+    "nav:account",
+    "user:account",
+    "account:show",
+    "account:open",
+}
+
+
+@router.callback_query(F.data.in_(ACCOUNT_CALLBACKS | {"menu:back", "menu:plans", "menu:support", "menu:renew"}))
+async def customer_navigation(query: CallbackQuery):
+    try:
+        await asyncio.wait_for(query.answer(), 2)
+    except Exception as exc:
+        logging.warning("Navigation acknowledgement failed category=%s", type(exc).__name__)
+    if query.data in ACCOUNT_CALLBACKS:
+        await show_account(query, query.message)
+        return
+    if not hasattr(query.message, "answer"):
+        await query.bot.send_message(query.from_user.id, "/account — အကောင့် / My Account")
+        return
+    await menu_action(query, query.message, query.data.split(":")[1])
 
 
 async def _customer_context(message_or_query: Message | CallbackQuery):
@@ -98,11 +191,22 @@ async def handle_start(message: Message) -> None:
 ALL_MENU_TEXT = {labels[lang] for name, labels in MENU_LABELS.items() if name != "orders" for lang in ("my", "en")}
 
 
-@router.message(F.text.in_(ALL_MENU_TEXT))
+@router.message(lambda m: m.text in ALL_MENU_TEXT or is_account(m.text))
 async def handle_menu_action(message: Message) -> None:
-    settings, session_factory, customer, locale = await _customer_context(message)
-    text = message.text or ""
-    key = next((name for name, labels in MENU_LABELS.items() if text in labels.values()), "")
+    key = next((name for name, labels in MENU_LABELS.items() if message.text in labels.values()), "")
+    if is_account(message.text) or key in {"account", "usage", "resend"}:
+        await show_account(message, message)
+        return
+    await menu_action(message, message, key)
+
+
+async def menu_action(event, message, key):
+    settings, session_factory, customer, locale = await _customer_context(event)
+    if key == "back":
+        await message.answer(
+            tr(locale, "ပင်မမီနူး", "Main menu"), reply_markup=main_menu(locale, event.from_user.id in settings.admin_ids)
+        )
+        return
     async with session_factory() as session:
         repo = VpnBotRepository(session)
         if key == "plans":
@@ -110,26 +214,9 @@ async def handle_menu_action(message: Message) -> None:
             await message.answer(
                 tr(locale, "📦 Package ရွေးပါ။", "📦 Choose a package."), reply_markup=plans_keyboard(plans, locale)
             )
-        elif key in {"account", "usage", "resend"}:
-            subscription = await repo.get_latest_subscription_for_telegram_user(customer.telegram_user_id)
-            if subscription:
-                pending_trial = await session.scalar(
-                    select(OrderRecord.id).where(
-                        OrderRecord.subscription_id == subscription.id,
-                        OrderRecord.customer_id == customer.id,
-                        OrderRecord.operation == "trial",
-                        OrderRecord.delivery_status != "delivered",
-                    )
-                )
-                if pending_trial:
-                    await session.close()
-                    if not await deliver(session_factory, message.bot, pending_trial):
-                        await message.answer(tr(locale, "ခဏနေ ပြန်ကြိုးစားပါ။", "Delivery pending. Please retry shortly."))
-                    return
-            await message.answer(_format_account_text(subscription, locale))
         elif key == "renew":
             subscription = await repo.get_latest_subscription_for_telegram_user(customer.telegram_user_id)
-            if subscription is None or subscription.status == "trial":
+            if subscription is None or subscription.status == "trial" or trial(subscription.plan_code):
                 await message.answer(tr(locale, "Renew လုပ်ရန် account မရှိသေးပါ။", "No account is available to renew."))
             else:
                 order = await repo.create_order(customer.id, subscription.plan_code, notes="renewal")

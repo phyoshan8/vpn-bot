@@ -12,6 +12,7 @@ from aiohttp import web
 from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 
+from vpn_bot.bot.handlers.customer import ACCOUNT_CALLBACKS, is_account
 from vpn_bot.bot.handlers.history import is_history
 from vpn_bot.config import Settings
 from vpn_bot.db.models import (
@@ -33,6 +34,7 @@ from vpn_bot.services.payment_rejection import reject_order_payment
 from vpn_bot.services.payments import configured
 from vpn_bot.web.auth import authenticated_admin
 
+ADMIN_KEY = web.RequestKey("admin_id", int) if hasattr(web, "RequestKey") else "admin_id"
 SETTINGS_KEY = web.AppKey("settings", Settings)
 BOT_KEY = web.AppKey("bot", Bot)
 DISPATCHER_KEY = web.AppKey("dispatcher", Dispatcher)
@@ -51,7 +53,7 @@ async def admin_auth_middleware(request: web.Request, handler):
     admin_id = authenticated_admin(request.headers.get("Authorization", ""), settings)
     if admin_id is None:
         return _json({"ok": False, "error": "unauthorized"}, 401)
-    request["admin_id"] = admin_id
+    request[ADMIN_KEY] = admin_id
     try:
         return await handler(request)
     except OperationalError:
@@ -67,11 +69,15 @@ async def webhook(request: web.Request) -> web.Response:
     except (ValueError, json.JSONDecodeError):
         raise web.HTTPBadRequest() from None
     session_factory = make_session_factory(settings)
-    # History is read-only. Let Telegram retry if even the fallback reply failed.
-    history = (update.message and is_history(update.message.text)) or (
-        update.callback_query and (update.callback_query.data or "").split(":")[0] in {"orders", "my_orders"}
+    # Allow retry if even the fallback reply fails. Trial delivery has a separate durable claim.
+    retryable = (update.message and (is_history(update.message.text) or is_account(update.message.text))) or (
+        update.callback_query
+        and (
+            update.callback_query.data in ACCOUNT_CALLBACKS
+            or (update.callback_query.data or "").split(":")[0] in {"orders", "my_orders"}
+        )
     )
-    if history:
+    if retryable:
         try:
             async with session_factory() as session:
                 if await session.get(ProcessedUpdateRecord, update.update_id):
@@ -83,7 +89,7 @@ async def webhook(request: web.Request) -> web.Response:
             if not await VpnBotRepository(session).mark_update_processed(update.update_id):
                 return web.Response(text="duplicate")
     await request.app[DISPATCHER_KEY].feed_update(request.app[BOT_KEY], update)
-    if history:
+    if retryable:
         async with session_factory() as session:
             await VpnBotRepository(session).mark_update_processed(update.update_id)
     return web.Response(text="ok")
@@ -244,7 +250,7 @@ async def create_payment_method(request: web.Request) -> web.Response:
         session.add(record)
         await session.commit()
         await session.refresh(record)
-        await VpnBotRepository(session).log_admin_action(request["admin_id"], "create", f"payment:{record.id}")
+        await VpnBotRepository(session).log_admin_action(request[ADMIN_KEY], "create", f"payment:{record.id}")
     return _json({"ok": True, "id": record.id}, 201)
 
 
@@ -277,7 +283,7 @@ async def update_payment_method(request: web.Request) -> web.Response:
         if record.enabled and not configured(record):
             return _json({"ok": False, "error": "payment_details_incomplete"}, 400)
         await session.commit()
-        await VpnBotRepository(session).log_admin_action(request["admin_id"], "update", f"payment:{method_id}")
+        await VpnBotRepository(session).log_admin_action(request[ADMIN_KEY], "update", f"payment:{method_id}")
     return _json({"ok": True})
 
 
@@ -306,7 +312,7 @@ async def set_client_status(request: web.Request) -> web.Response:
             node.enabled = enabled
         await session.commit()
         await VpnBotRepository(session).log_admin_action(
-            request["admin_id"], "enable" if enabled else "disable", f"subscription:{subscription_id}"
+            request[ADMIN_KEY], "enable" if enabled else "disable", f"subscription:{subscription_id}"
         )
     return _json({"ok": True})
 
@@ -351,7 +357,7 @@ async def approve_order(request: web.Request) -> web.Response:
     delivered = await _deliver_order(request, order_id)
     async with make_session_factory(settings)() as session:
         repo = VpnBotRepository(session)
-        await repo.log_admin_action(request["admin_id"], "approve", f"order:{order_id}")
+        await repo.log_admin_action(request[ADMIN_KEY], "approve", f"order:{order_id}")
         order = await repo.get_order(order_id)
     return _json({"ok": True, "delivered": delivered, "order": _order_payload(order)})
 
@@ -363,7 +369,7 @@ async def resend_order(request: web.Request) -> web.Response:
         return _json({"ok": False, "error": "delivery_failed"}, 409)
     settings: Settings = request.app[SETTINGS_KEY]
     async with make_session_factory(settings)() as session:
-        await VpnBotRepository(session).log_admin_action(request["admin_id"], "resend", f"order:{order_id}")
+        await VpnBotRepository(session).log_admin_action(request[ADMIN_KEY], "resend", f"order:{order_id}")
     return _json({"ok": True, "delivered": True})
 
 
@@ -385,7 +391,7 @@ async def reject_order(request: web.Request) -> web.Response:
                 customer.telegram_user_id,
                 f"❌ Order #{order_id} was rejected. Please contact support if this is unexpected.",
             )
-        await repo.log_admin_action(request["admin_id"], "reject", f"order:{order_id}")
+        await repo.log_admin_action(request[ADMIN_KEY], "reject", f"order:{order_id}")
     return _json({"ok": True, "order": _order_payload(order)})
 
 

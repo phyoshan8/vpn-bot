@@ -82,3 +82,24 @@ def load_settings(*, load_env_file: bool = False) -> Settings:
         admin_dev_token=os.getenv("VPN_BOT_ADMIN_DEV_TOKEN", "").strip(),
         support_url=os.getenv("VPN_BOT_SUPPORT_URL", "https://t.me/example_support").strip(),
     )
+
+
+def public_origin(value: str) -> str | None:
+    from urllib.parse import urlsplit
+
+    try:
+        url = urlsplit(value)
+        if (
+            url.scheme != "https"
+            or not url.hostname
+            or url.username is not None
+            or url.query
+            or url.fragment
+            or url.path not in {"", "/"}
+            or any(c.isspace() for c in value)
+            or url.port == 0
+        ):
+            return None
+    except ValueError:
+        return None
+    return f"https://{url.netloc}"

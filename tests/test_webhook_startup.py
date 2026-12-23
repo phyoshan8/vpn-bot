@@ -1,0 +1,49 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+from vpn_bot import main
+from vpn_bot.bot.keyboards import dashboard_keyboard
+from vpn_bot.config import Settings, load_settings
+
+
+@pytest.mark.parametrize(
+    "base", ["", "http://127.0.0.1:8787", "https://", "https://test.invalid/admin", "https://user@test.invalid"]
+)
+def test_production_requires_https_origin(base):
+    with pytest.raises(RuntimeError, match="VPN_BOT_PUBLIC_BASE_URL"):
+        main._webhook_app(Settings(env="production", public_base_url=base))
+    assert dashboard_keyboard(base) is None
+
+
+async def test_webhook_and_dashboard_same_listener(store, monkeypatch):
+    settings = load_settings()
+    settings.update_mode = "webhook"
+    settings.telegram_token = "123456:test"
+    settings.webhook_secret = "test-only"
+    settings.public_base_url = "https://test.invalid/"
+    bot = SimpleNamespace(set_webhook=AsyncMock(), session=SimpleNamespace(close=AsyncMock()))
+    dispatcher = SimpleNamespace(
+        emit_startup=AsyncMock(),
+        emit_shutdown=AsyncMock(),
+        resolve_used_update_types=lambda: ["message", "callback_query"],
+    )
+    monkeypatch.setattr(main, "_bot_and_dispatcher", lambda settings: (bot, dispatcher))
+    monkeypatch.setattr(main, "lifecycle_worker", AsyncMock())
+    async with TestClient(TestServer(main._webhook_app(settings))) as client:
+        bot.set_webhook.assert_awaited_once_with(
+            "https://test.invalid/telegram/webhook",
+            secret_token=settings.webhook_secret,
+            allowed_updates=["message", "callback_query"],
+        )
+        assert (
+            dashboard_keyboard(settings.public_base_url).inline_keyboard[0][0].web_app.url
+            == "https://test.invalid/admin"
+        )
+        for path in ("/admin", "/admin/static/app.js", "/admin/static/styles.css"):
+            assert (await client.get(path)).status == 200
+        assert (await (await client.get("/admin-api/health")).json())["mode"] == "webhook"
+        assert (await client.get("/admin-api/summary")).status == 401
+        assert (await client.post("/telegram/webhook")).status == 403

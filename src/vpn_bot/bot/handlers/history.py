@@ -1,12 +1,13 @@
 import asyncio
 import logging
 import re
-from html import escape
 
 from aiogram import F, Router
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardButton
 
+from vpn_bot.bot.display import order_text
 from vpn_bot.bot.i18n import tr
+from vpn_bot.bot.keyboards import customer_actions
 from vpn_bot.config import load_settings
 from vpn_bot.db.session import make_session_factory
 from vpn_bot.repositories import VpnBotRepository
@@ -25,6 +26,9 @@ def is_history(text):
 
 
 async def history(event, message, offset=0):
+    if not hasattr(message, "answer") or getattr(getattr(message, "chat", None), "type", "private") != "private":
+        await event.bot.send_message(event.from_user.id, "/orders — အော်ဒါများ / My Orders")
+        return
     settings = load_settings()
     locale = settings.default_locale
     try:
@@ -38,18 +42,14 @@ async def history(event, message, offset=0):
         lines = [tr(locale, "🧾 အော်ဒါများ", "🧾 My Orders")]
         if not orders:
             lines.append(tr(locale, "အော်ဒါမရှိသေးပါ။", "You have no orders yet."))
-        for o in orders[:8]:
-            lines.append(
-                f"#{o.id} · {o.created_at:%Y-%m-%d} · {escape(o.plan_code)}\n"
-                f"{escape(o.order_status)} · {escape(o.payment_status)} · "
-                f"{escape(o.provisioning_status)} · {escape(o.delivery_status)}"
-            )
+        for order, sub in orders[:8]:
+            lines.append(order_text(order, sub, locale))
         buttons = []
         if offset:
             buttons.append(InlineKeyboardButton(text="←", callback_data=f"orders:{max(0, offset - 8)}"))
         if len(orders) > 8:
             buttons.append(InlineKeyboardButton(text="→", callback_data=f"orders:{offset + 8}"))
-        markup = InlineKeyboardMarkup(inline_keyboard=[buttons]) if buttons else None
+        markup = customer_actions(locale, history=True, pagination=buttons)
         await asyncio.wait_for(message.answer("\n\n".join(lines), reply_markup=markup), 8)
     except Exception as exc:
         logging.warning("Order history error category=%s", type(exc).__name__)

@@ -6,6 +6,9 @@ def get_all_plans() -> list[Plan]:
 
 
 def find_plan(plan_code: str) -> Plan:
+    # A migrated subscription may use the longer name for the existing 30-day plan.
+    if plan_code == "premium_30d_50gb":
+        plan_code = "30d_50gb"
     for plan in ALL_KNOWN_PLANS:
         if plan.code == plan_code:
             return plan
