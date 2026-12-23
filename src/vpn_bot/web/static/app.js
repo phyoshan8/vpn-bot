@@ -1,7 +1,7 @@
 const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
 const state={summary:null,orders:[],customers:[],clients:[],payments:[],actions:[]};
 function auth(){if(tg?.initData)return `tma ${tg.initData}`;const token=localStorage.getItem('vpnBotAdminToken')||new URLSearchParams(location.search).get('token');return token?`Bearer ${token}`:''}
-const pendingOrder=o=>o.pending===true;
+const pendingOrder=o=>o.actionable===true;
 function html(value){
   const node=document.createElement('span');
   node.textContent=value;

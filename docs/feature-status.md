@@ -18,6 +18,22 @@
 - Development-only bearer token for local dashboard testing
 - Customers, orders, clients, payment settings and audit views
 - Mock provisioner, lifecycle warnings, expiry/quota suspension and notification deduplication
+
+### Legacy order lifecycle mapping
+
+`domain/order_lifecycle.py` is the single interpreter for the legacy status columns. It applies this precedence:
+
+| Precedence | Canonical lifecycle | Legacy evidence |
+| --- | --- | --- |
+| 1 | rejected/cancelled/expired | terminal order or rejected payment |
+| 2 | failed | failed order or provisioning |
+| 3 | active | approved + provisioned + delivered active order |
+| 4 | delivery | provisioned but not delivered |
+| 5 | provisioning | all remaining non-payment setup states |
+| 6 | payment_review | under-review payment or review order |
+| 7 | awaiting_payment | pending/awaiting payment or payment order |
+
+Only `awaiting_payment` and `payment_review` are actionable in the admin pending queue. The API emits canonical `lifecycle`, `actionable`, `status_label`, and configured plan amount; the frontend filters only on `actionable === true`.
 - Alembic migration, CLI, tests, lint and CI
 
 ## Integration-gated
