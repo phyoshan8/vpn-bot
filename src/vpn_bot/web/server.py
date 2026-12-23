@@ -122,9 +122,11 @@ async def summary(request: web.Request) -> web.Response:
 
 
 def _order_payload(order: OrderRecord) -> dict:
-    actionable = bool(order.order_status in {"awaiting_payment", "pending_payment", "payment_review"}
-                      and order.order_status not in {"cancelled", "rejected", "expired"}
-                      and order.payment_status in {"pending", "under_review", "awaiting_payment"})
+    actionable = bool(
+        order.order_status in {"awaiting_payment", "pending_payment", "payment_review"}
+        and order.order_status not in {"cancelled", "rejected", "expired"}
+        and order.payment_status in {"pending", "under_review", "awaiting_payment"}
+    )
     try:
         plan = find_plan(order.plan_code)
         plan_label = plan.name
