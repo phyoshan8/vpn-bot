@@ -152,9 +152,14 @@ class VpnBotRepository:
         return await self.session.get(OrderRecord, order_id)
 
     async def customer_orders(self, telegram_id, offset=0):
-        rows = await self.session.scalars(
-            select(OrderRecord)
-            .join(CustomerRecord)
+        rows = await self.session.execute(
+            select(OrderRecord, SubscriptionRecord)
+            .join(CustomerRecord, CustomerRecord.id == OrderRecord.customer_id)
+            .outerjoin(
+                SubscriptionRecord,
+                (SubscriptionRecord.id == OrderRecord.subscription_id)
+                & (SubscriptionRecord.customer_id == OrderRecord.customer_id),
+            )
             .where(CustomerRecord.telegram_user_id == telegram_id)
             .order_by(OrderRecord.id.desc())
             .offset(offset)

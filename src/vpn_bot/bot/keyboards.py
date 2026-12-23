@@ -75,16 +75,14 @@ def support_keyboard(locale: str, support_url: str) -> InlineKeyboardMarkup:
 
 
 def dashboard_keyboard(base_url):
-    from urllib.parse import urlsplit
-
     from aiogram.types import WebAppInfo
 
-    url = urlsplit(base_url)
-    if url.scheme != "https" or not url.hostname or url.username or url.query or url.fragment:
+    from vpn_bot.config import public_origin
+
+    url = public_origin(base_url)
+    if not url:
         return None
-    button = InlineKeyboardButton(
-        text="🔵 Admin Dashboard", style="primary", web_app=WebAppInfo(url=f"https://{url.netloc}/admin/")
-    )
+    button = InlineKeyboardButton(text="🔵 Admin Dashboard", style="primary", web_app=WebAppInfo(url=f"{url}/admin"))
     return InlineKeyboardMarkup(inline_keyboard=[[button]])
 
 
@@ -108,3 +106,34 @@ def payment_controls(order_id, locale, number=None):
         ]
     )
     return rows
+
+
+def customer_actions(locale, *, history=False, pagination=None, link=None, renew=False):
+    from aiogram.types import CopyTextButton
+
+    from vpn_bot.bot.i18n import tr
+
+    def action(text, data):
+        return InlineKeyboardButton(text=text, callback_data=data)
+
+    rows = [pagination] if pagination else []
+    if link and len(link) <= 256:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=tr(locale, "🔗 လင့်ခ်ကူးရန်", "🔗 Copy key / link"), copy_text=CopyTextButton(text=link)
+                )
+            ]
+        )
+    purchase = [action(tr(locale, "🛒 ဝယ်ရန်", "🛒 Buy"), "menu:plans")]
+    if renew:
+        purchase.append(action(label("renew", locale), "menu:renew"))
+    rows.append(purchase)
+    rows.append(
+        [
+            action(label("account", locale), "account") if history else action(label("orders", locale), "my_orders"),
+            action(label("support", locale), "menu:support"),
+        ]
+    )
+    rows.append([action(tr(locale, "↩️ နောက်သို့", "↩️ Back"), "menu:back")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)

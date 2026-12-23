@@ -9,7 +9,7 @@ from aiogram.enums import ParseMode
 from aiohttp import web
 
 from vpn_bot.bot.router import build_router
-from vpn_bot.config import Settings, load_settings
+from vpn_bot.config import Settings, load_settings, public_origin
 from vpn_bot.db.session import init_db
 from vpn_bot.jobs.runner import lifecycle_worker
 from vpn_bot.web.server import create_web_app
@@ -36,6 +36,10 @@ async def _poll(settings: Settings) -> None:
 
 
 def _webhook_app(settings: Settings) -> web.Application:
+    origin = public_origin(settings.public_base_url)
+    if settings.env.lower() in {"production", "prod"} and not origin:
+        raise RuntimeError("VPN_BOT_PUBLIC_BASE_URL must be a public HTTPS origin in production webhook mode")
+    logging.info("Webhook listener %s:%s, dashboard %s/admin", settings.listen_host, settings.listen_port, origin or "")
     if not settings.has_telegram_token:
         raise RuntimeError("VPN_BOT_TELEGRAM_TOKEN is required in webhook mode")
     if not settings.webhook_secret:
@@ -43,19 +47,21 @@ def _webhook_app(settings: Settings) -> web.Application:
     bot, dispatcher = _bot_and_dispatcher(settings)
     app = create_web_app(settings, bot, dispatcher)
 
+    worker_key = web.AppKey("lifecycle_task", asyncio.Task)
+
     async def startup(_: web.Application) -> None:
         await init_db(settings)
         await dispatcher.emit_startup(bot=bot)
-        app["lifecycle_task"] = asyncio.create_task(lifecycle_worker(settings, bot), name="lifecycle-worker")
-        if settings.public_base_url.startswith("https://"):
+        app[worker_key] = asyncio.create_task(lifecycle_worker(settings, bot), name="lifecycle-worker")
+        if origin:
             await bot.set_webhook(
-                f"{settings.public_base_url}/telegram/webhook",
+                f"{origin}/telegram/webhook",
                 secret_token=settings.webhook_secret,
                 allowed_updates=dispatcher.resolve_used_update_types(),
             )
 
     async def cleanup(_: web.Application) -> None:
-        task = app.get("lifecycle_task")
+        task = app.get(worker_key)
         if task:
             task.cancel()
         await dispatcher.emit_shutdown(bot=bot)
@@ -72,6 +78,10 @@ def main() -> None:
     if settings.update_mode == "webhook":
         web.run_app(_webhook_app(settings), host=settings.listen_host, port=settings.listen_port)
         return
+    logging.warning(
+        "Polling mode does not serve /admin or /admin-api/. Set VPN_BOT_UPDATE_MODE=webhook "
+        "and VPN_BOT_PUBLIC_BASE_URL to a public HTTPS origin for the dashboard."
+    )
     asyncio.run(_poll(settings))
 
 
