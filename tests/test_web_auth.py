@@ -92,6 +92,35 @@ async def test_dashboard_routes_and_pending(store):
         assert response.status == 400
 
 
+async def test_dashboard_orders_exclude_rejected_and_include_amount_fields(store):
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from vpn_bot.config import load_settings
+    from vpn_bot.repositories import VpnBotRepository
+    from vpn_bot.web.server import create_web_app
+
+    settings = load_settings()
+    settings.telegram_token = "fixture"
+    async with store() as s:
+        repo = VpnBotRepository(s)
+        customer = await repo.get_customer_by_telegram_user_id(7)
+        good = await repo.create_order(customer.id, "30d_50gb")
+        rejected = await repo.create_order(customer.id, "30d_50gb")
+        rejected.order_status, rejected.payment_status = "rejected", "pending"
+        await s.commit()
+        good_id, rejected_id = good.id, rejected.id
+    async with TestClient(TestServer(create_web_app(settings, None, None))) as client:
+        headers = {"Authorization": "tma " + _signed_init_data("fixture", 42, int(time.time()))}
+        response = await client.get("/admin-api/orders", headers=headers)
+        assert response.status == 200
+        payload = await response.json()
+        rows = {row["id"]: row for row in payload["orders"]}
+        assert rows[rejected_id]["actionable"] is False
+        assert rows[good_id]["amount_display"] == "3,000 MMK"
+        assert rows[good_id]["plan_label"]
+        assert rows[rejected_id]["status_label"] == "Rejected"
+
+
 async def test_telegram_and_dashboard_approval_share_claim(store):
     import asyncio
     from types import SimpleNamespace

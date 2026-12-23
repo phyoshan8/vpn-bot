@@ -34,6 +34,7 @@ from vpn_bot.services.fulfillment import deliver
 from vpn_bot.services.order_approval import approve_order_and_provision
 from vpn_bot.services.payment_rejection import reject_order_payment
 from vpn_bot.services.payments import configured
+from vpn_bot.services.plans import find_plan
 from vpn_bot.web.auth import authenticated_admin
 
 ADMIN_KEY = web.RequestKey("admin_id", int) if hasattr(web, "RequestKey") else "admin_id"
@@ -121,14 +122,27 @@ async def summary(request: web.Request) -> web.Response:
 
 
 def _order_payload(order: OrderRecord) -> dict:
-    actionable = order.order_status not in {"cancelled", "rejected", "expired", "failed"} and (
-        order.payment_status in {"pending", "under_review", "awaiting_payment"}
-        or (order.order_status == "awaiting_payment" and order.payment_status not in {"approved", "rejected"})
+    actionable = bool(
+        order.order_status in {"awaiting_payment", "pending_payment", "payment_review"}
+        and order.order_status not in {"cancelled", "rejected", "expired"}
+        and order.payment_status in {"pending", "under_review", "awaiting_payment"}
     )
+    try:
+        plan = find_plan(order.plan_code)
+        plan_label = plan.name
+        amount_minor = plan.price_minor
+        currency = plan.currency
+    except KeyError:
+        plan_label, amount_minor, currency = order.plan_code, 0, "MMK"
+    status_labels = {"rejected": "Rejected", "cancelled": "Cancelled", "expired": "Expired"}
     return {
         "id": order.id,
         "customer_id": order.customer_id,
         "plan_code": order.plan_code,
+        "plan_label": plan_label,
+        "amount_minor": amount_minor,
+        "amount_display": f"{amount_minor:,} {currency}",
+        "currency": currency,
         "order_status": order.order_status,
         "payment_status": order.payment_status,
         "provisioning_status": order.provisioning_status,
@@ -136,6 +150,7 @@ def _order_payload(order: OrderRecord) -> dict:
         "has_screenshot": bool(order.payment_screenshot_file_id),
         "created_at": order.created_at.isoformat() + "Z",
         "actionable": actionable,
+        "status_label": status_labels.get(order.order_status, order.order_status.replace("_", " ").title()),
     }
 
 
