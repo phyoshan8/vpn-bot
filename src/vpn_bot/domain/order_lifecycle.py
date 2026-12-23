@@ -38,23 +38,24 @@ class OrderView:
     terminal: bool
 
 
-def lifecycle(order: Any) -> OrderLifecycle:
+def lifecycle(order: Any, subscription: Any = None) -> OrderLifecycle:
     # Legacy columns are inconsistent; evaluate them in this fixed precedence.
     if getattr(order, "payment_status", "pending") == "rejected" or getattr(order, "order_status", "") == "rejected":
         return OrderLifecycle.REJECTED
     if getattr(order, "order_status", "") == "cancelled":
         return OrderLifecycle.CANCELLED
-    if getattr(order, "order_status", "") == "expired":
+    if getattr(order, "order_status", "") == "expired" or (
+        subscription is not None
+        and (
+            getattr(subscription, "status", "") == "expired"
+            or getattr(subscription, "expires_at", datetime.max) <= datetime.utcnow()
+        )
+    ):
         return OrderLifecycle.EXPIRED
+    if getattr(order, "delivery_status", "pending") == "delivered":
+        return OrderLifecycle.ACTIVE
     if getattr(order, "provisioning_status", "") == "failed" or getattr(order, "order_status", "") == "failed":
         return OrderLifecycle.FAILED
-    if (
-        getattr(order, "order_status", "") == "active"
-        and getattr(order, "payment_status", "") == "approved"
-        and getattr(order, "provisioning_status", "") == "provisioned"
-        and getattr(order, "delivery_status", "pending") == "delivered"
-    ):
-        return OrderLifecycle.ACTIVE
     if (
         getattr(order, "provisioning_status", "not_started") == "provisioned"
         and getattr(order, "delivery_status", "pending") != "delivered"
@@ -83,7 +84,7 @@ _LABELS = {
 
 
 def order_view(order: Any, locale: str = "en", subscription: Any = None) -> OrderView:
-    state = lifecycle(order)
+    state = lifecycle(order, subscription)
     label = _LABELS[state][0 if locale == "my" else 1]
     if state is OrderLifecycle.REJECTED and getattr(order, "payment_status", "") == "rejected":
         label = "ငွေပေးချေမှု ငြင်းပယ်ထားသည်" if locale == "my" else "Payment rejected"

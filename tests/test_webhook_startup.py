@@ -5,7 +5,7 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from vpn_bot import main
-from vpn_bot.bot.keyboards import dashboard_keyboard
+from vpn_bot.bot.keyboards import admin_dashboard_url, dashboard_keyboard
 from vpn_bot.config import Settings, load_settings
 
 
@@ -24,7 +24,9 @@ async def test_webhook_and_dashboard_same_listener(store, monkeypatch):
     settings.telegram_token = "123456:test"
     settings.webhook_secret = "test-only"
     settings.public_base_url = "https://test.invalid/"
-    bot = SimpleNamespace(set_webhook=AsyncMock(), session=SimpleNamespace(close=AsyncMock()))
+    bot = SimpleNamespace(
+        set_webhook=AsyncMock(), set_chat_menu_button=AsyncMock(), session=SimpleNamespace(close=AsyncMock())
+    )
     dispatcher = SimpleNamespace(
         emit_startup=AsyncMock(),
         emit_shutdown=AsyncMock(),
@@ -37,6 +39,11 @@ async def test_webhook_and_dashboard_same_listener(store, monkeypatch):
             "https://test.invalid/telegram/webhook",
             secret_token=settings.webhook_secret,
             allowed_updates=["message", "callback_query"],
+        )
+        assert bot.set_chat_menu_button.await_count == len(settings.admin_ids) + 1
+        assert all(
+            call.kwargs["menu_button"].web_app.url == admin_dashboard_url()
+            for call in bot.set_chat_menu_button.await_args_list
         )
         assert (
             dashboard_keyboard(settings.public_base_url)

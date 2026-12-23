@@ -447,6 +447,19 @@ async def admin_index(request: web.Request) -> web.FileResponse:
     )
 
 
+async def admin_static_asset(request: web.Request) -> web.Response:
+    asset = request.match_info["asset"]
+    if asset not in {"app.js", "styles.css"}:
+        raise web.HTTPNotFound()
+    path = WEB_ROOT / asset
+    content_type = "application/javascript" if asset.endswith(".js") else "text/css"
+    return web.Response(
+        body=path.read_bytes(),
+        content_type=content_type,
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache"},
+    )
+
+
 def create_web_app(settings: Settings, bot: Bot, dispatcher: Dispatcher) -> web.Application:
     app = web.Application(middlewares=[admin_auth_middleware], client_max_size=2 * 1024 * 1024)
     app[SETTINGS_KEY] = settings
@@ -470,5 +483,5 @@ def create_web_app(settings: Settings, bot: Bot, dispatcher: Dispatcher) -> web.
     app.router.add_post("/admin-api/clients/{subscription_id}/{action:enable|disable}", set_client_status)
     app.router.add_get("/admin", admin_index)
     app.router.add_get("/admin/", admin_index)
-    app.router.add_static("/admin/static", WEB_ROOT, show_index=False)
+    app.router.add_get("/admin/static/{asset}", admin_static_asset)
     return app
