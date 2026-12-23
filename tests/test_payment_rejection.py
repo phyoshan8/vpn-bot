@@ -1,7 +1,7 @@
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from vpn_bot.db.base import Base
-from vpn_bot.domain.enums import OrderStatus, PaymentStatus
+from vpn_bot.domain.enums import PaymentStatus
 from vpn_bot.repositories import VpnBotRepository
 from vpn_bot.services.payment_rejection import reject_order_payment
 
@@ -24,7 +24,7 @@ async def test_reject_order_payment_marks_order_rejected_and_cancelled(tmp_path)
     rejected = await reject_order_payment(session_factory, order_id, notes="bad receipt")
 
     assert rejected.payment_status == PaymentStatus.REJECTED.value
-    assert rejected.order_status == OrderStatus.CANCELLED.value
+    assert rejected.order_status == "rejected"
     assert rejected.notes == "bad receipt"
 
     await engine.dispose()

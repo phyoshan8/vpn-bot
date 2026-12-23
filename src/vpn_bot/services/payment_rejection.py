@@ -17,7 +17,7 @@ async def reject_order_payment(
         if not order or order.payment_status == "approved" or order.provisioning_status == "provisioned":
             raise KeyError(order_id)
         order.payment_status = "rejected"
-        order.order_status = "cancelled"
+        order.order_status = "rejected"
         if notes:
             order.notes = notes
         return order

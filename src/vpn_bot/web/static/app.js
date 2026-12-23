@@ -1,9 +1,7 @@
 const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
 const state={summary:null,orders:[],customers:[],clients:[],payments:[],actions:[]};
 function auth(){if(tg?.initData)return `tma ${tg.initData}`;const token=localStorage.getItem('vpnBotAdminToken')||new URLSearchParams(location.search).get('token');return token?`Bearer ${token}`:''}
-const pendingOrder=o=>o.order_status!=='cancelled' &&
-  !['approved','rejected'].includes(o.payment_status) &&
-  (['pending','awaiting_payment','under_review'].includes(o.payment_status)||o.order_status==='awaiting_payment');
+const pendingOrder=o=>o.actionable===true;
 function html(value){
   const node=document.createElement('span');
   node.textContent=value;
