@@ -158,6 +158,11 @@ async def orders(request: web.Request) -> web.Response:
         repo = VpnBotRepository(session)
         rows = await repo.list_orders_with_subscriptions()
         methods, plans = await repo.review_catalog()
+        customer_ids = {order.customer_id for order, _ in rows}
+        customers = {
+            customer.id: customer
+            for customer in await session.scalars(select(CustomerRecord).where(CustomerRecord.id.in_(customer_ids)))
+        }
         return _json(
             {
                 "ok": True,
@@ -165,6 +170,11 @@ async def orders(request: web.Request) -> web.Response:
                     {
                         **_order_payload(order, subscription, plans),
                         "payment_method": methods.get(order.payment_method_id),
+                        "customer": {
+                            "id": customers[order.customer_id].id,
+                            "username": customers[order.customer_id].username,
+                            "telegram_user_id": customers[order.customer_id].telegram_user_id,
+                        } if order.customer_id in customers else None,
                     }
                     for order, subscription in rows
                 ],
@@ -387,9 +397,29 @@ async def payment_screenshot(request: web.Request) -> web.StreamResponse:
         order = await session.get(OrderRecord, order_id)
     if order is None or not order.payment_screenshot_file_id:
         raise web.HTTPNotFound()
-    telegram_file = await request.app[BOT_KEY].get_file(order.payment_screenshot_file_id)
-    data = await request.app[BOT_KEY].download_file(telegram_file.file_path)
-    return web.Response(body=data.read(), content_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
+    try:
+        telegram_file = await request.app[BOT_KEY].get_file(order.payment_screenshot_file_id)
+        data = await request.app[BOT_KEY].download_file(telegram_file.file_path)
+        body = data.read(5 * 1024 * 1024 + 1)
+    except Exception as exc:
+        raise web.HTTPNotFound() from exc
+    if len(body) > 5 * 1024 * 1024:
+        raise web.HTTPRequestEntityTooLarge(max_size=5 * 1024 * 1024, actual_size=len(body))
+    signatures = (
+        (b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG\r\n\x1a\n", "image/png"),
+        (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"), (b"RIFF", "image/webp"),
+    )
+    content_type = next((kind for signature, kind in signatures if body.startswith(signature)), None)
+    if content_type is None or (content_type == "image/webp" and body[8:12] != b"WEBP"):
+        raise web.HTTPUnsupportedMediaType()
+    return web.Response(
+        body=body,
+        content_type=content_type,
+        headers={
+            "Cache-Control": "private, no-store", "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 async def _deliver_order(request: web.Request, order_id: int, *, resend=False) -> bool:

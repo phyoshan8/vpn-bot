@@ -97,7 +97,7 @@ find('#customers-list').onclick = event => {
   const customer = state.customers[event.target.closest('[data-customer]')?.dataset.customer];
   if (!customer) return;
   showStep('Customer details', `<div class="customer-info">${customerInfo(customer)}</div>
-    <button class="action approve" id="individual" ${customer.excluded ? 'disabled' : ''}>Send message</button>
+    ${contactButton(customer)} <button class="action approve" id="individual" ${customer.excluded ? 'disabled' : ''}>Send message</button>
     <div id="owner-keys"></div>`);
   loadOwnerKeys(customer);
   find('#individual').onclick = () => compose({customer_id: customer.id}, customer);

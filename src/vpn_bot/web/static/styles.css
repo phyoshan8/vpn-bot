@@ -46,6 +46,7 @@ button.customer-info:hover .row-title {color:#bab2ff}
 }
 
 nav {grid-template-columns:repeat(6,minmax(0,1fr))}
+@media(max-width:759px){.row{grid-template-columns:minmax(0,1fr);gap:10px}.actions{justify-content:flex-start}.actions .action{min-height:44px}.row-title{overflow-wrap:anywhere;word-break:normal}.panel{padding:14px}}
 #key-dialog {
   width:min(94vw,500px);max-height:86dvh;background:var(--panel);color:var(--text);
   padding:18px;border-radius:18px;border:1px solid var(--line);overflow-wrap:anywhere
