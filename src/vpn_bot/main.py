@@ -13,8 +13,9 @@ from aiohttp import web
 from vpn_bot.bot.keyboards import admin_dashboard_url
 from vpn_bot.bot.router import build_router
 from vpn_bot.config import Settings, load_settings, public_origin
-from vpn_bot.db.session import init_db
+from vpn_bot.db.session import init_db, make_session_factory
 from vpn_bot.jobs.runner import lifecycle_worker
+from vpn_bot.services.admin_messages import interrupt_pending
 from vpn_bot.web.server import create_web_app
 
 
@@ -61,6 +62,7 @@ def _webhook_app(settings: Settings) -> web.Application:
 
     async def startup(_: web.Application) -> None:
         await init_db(settings)
+        await interrupt_pending(make_session_factory(settings))
         await dispatcher.emit_startup(bot=bot)
         from aiogram.types import MenuButtonWebApp, WebAppInfo
 

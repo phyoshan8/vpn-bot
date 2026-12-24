@@ -108,8 +108,10 @@ def order_text(order, sub, locale):
         f"#{order.id} · {yangon(order.created_at):%Y-%m-%d %H:%M} Asia/Yangon · {name}",
         order_view(order, locale, sub).label,
     ]
-    if sub and order_view(order, subscription=sub).lifecycle is not OrderLifecycle.REJECTED and (
-        expired(sub) or order.provisioning_status == "provisioned"
+    if (
+        sub
+        and order_view(order, subscription=sub).lifecycle is not OrderLifecycle.REJECTED
+        and (expired(sub) or order.provisioning_status == "provisioned")
     ):
         lines.append(expiry_text(sub, locale))
     return "\n".join(filter(None, lines))
