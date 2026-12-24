@@ -38,7 +38,7 @@ function keyCard(k, i) {
     <div class="meta">Last online · ${localTime(k.last_online)}<br>Usage checked · ${localTime(k.refreshed)}</div>
     ${k.note ? '<p class="key-note">' + html(k.note) + '</p>' : ''}
     ${k.sync ? '<p class="key-warning">' + html(k.sync) + ' · Check audit and panel before retrying.</p>' : ''}
-    <div class="key-actions">${disabled ? '' : actions.map(a=>keyButton(a,i)).join('')}</div>
+    <div class="key-actions">${k.customer ? `<button class="action" data-message-customer="${k.customer.id}" data-customer='${JSON.stringify(k.customer)}'>Message via bot</button>` : ''}${disabled ? '' : actions.map(a=>keyButton(a,i)).join('')}</div>
   </article>`;
 }
 

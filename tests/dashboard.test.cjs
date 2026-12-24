@@ -56,3 +56,25 @@ test('Keys renders a masked orphan, escapes notes and offers adoption only for o
   assert.doesNotMatch(revoked,/Adopt orphan|Resend/);
   assert.match(revoked,/Renew/);
 });
+
+test('shared contact links use validated username then Telegram id fallback', () => {
+  const js = fs.readFileSync('src/vpn_bot/web/static/app.js', 'utf8');
+  const stub = {addEventListener(){}, classList:{contains(){return false},add(){},remove(){}}, contains(){return false}, set textContent(v){this._text=v}, get textContent(){return this._text}, set innerHTML(v){this._html=v}, get innerHTML(){return this._html}};
+  const context = {window:{}, document:{addEventListener(){}, querySelector(){return stub}, querySelectorAll(){return []}}, setTimeout, clearTimeout};
+  vm.runInNewContext(js, context);
+  assert.equal(context.contactHref({username:'alice_123', telegram_user_id:7}), 'https://t.me/alice_123');
+  assert.equal(context.contactHref({username:'bad-name', telegram_user_id:7}), 'tg://user?id=7');
+  assert.equal(context.contactHref({username:'bad-name', telegram_user_id:0}), '');
+});
+
+test('orders and keys expose bot messaging controls and mobile row regression', () => {
+  const app = fs.readFileSync('src/vpn_bot/web/static/app.js', 'utf8');
+  const css = fs.readFileSync('src/vpn_bot/web/static/styles.css', 'utf8');
+  const stub = {addEventListener(){}, classList:{contains(){return false},add(){},remove(){}}, contains(){return false}, set textContent(v){this._text=v}, get textContent(){return this._text}, set innerHTML(v){this._html=v}, get innerHTML(){return this._html}};
+  const context = {window:{}, document:{addEventListener(){}, createElement(){return {textContent:'',innerHTML:''}}, querySelector(){return stub}, querySelectorAll(){return []}}, setTimeout, clearTimeout};
+  vm.runInNewContext(app, context);
+  const row = context.orderRow({id:2,customer_id:4,customer:{id:4,telegram_user_id:7},plan_label:'Plan',amount_display:'1 MMK',order_status:'pending',status_label:'Pending'});
+  assert.match(row, /Message via bot/);
+  assert.match(fs.readFileSync('src/vpn_bot/web/static/keys.js', 'utf8'), /Message via bot/);
+  assert.match(css, /@media\(max-width:759px\).*\.row\{grid-template-columns:minmax\(0,1fr\)/);
+});
