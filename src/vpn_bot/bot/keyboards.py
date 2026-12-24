@@ -54,12 +54,16 @@ def language_keyboard() -> InlineKeyboardMarkup:
     )
 
 
+def plan_label(plan, locale: str) -> str:
+    name = plan.name_my if locale == "my" else plan.name_en
+    price = "Free" if plan.price_minor == 0 else f"{plan.price_minor:,} {plan.currency}"
+    return f"{name} — {price}"
+
+
 def plans_keyboard(plans: list[object], locale: str) -> InlineKeyboardMarkup:
     rows = []
     for plan in plans:
-        name = plan.name_my if locale == "my" else plan.name_en
-        price = "Free" if plan.price_minor == 0 else f"{plan.price_minor:,} {plan.currency}"
-        rows.append([InlineKeyboardButton(text=f"{name} — {price}", callback_data=f"plan:{plan.code}")])
+        rows.append([InlineKeyboardButton(text=plan_label(plan, locale), callback_data=f"plan:{plan.code}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -107,10 +111,19 @@ def payment_controls(order_id, locale, number=None):
     rows = []
     if number:
         rows.append(
-            [InlineKeyboardButton(text=tr(locale, "နံပါတ်ကူးရန်", "Copy number"), copy_text=CopyTextButton(text=number))]
+            [
+                InlineKeyboardButton(
+                    text=tr(locale, "အကောင့်နံပါတ်ကူးရန်", "Copy account number"), copy_text=CopyTextButton(text=number)
+                )
+            ]
         )
         rows.append(
-            [InlineKeyboardButton(text=tr(locale, "ပြောင်းရန်", "Change"), callback_data=f"pay:change:{order_id}")]
+            [
+                InlineKeyboardButton(
+                    text=tr(locale, "ငွေပေးချေနည်းပြောင်းရန်", "Change payment method"),
+                    callback_data=f"pay:change:{order_id}",
+                )
+            ]
         )
     rows.append(
         [

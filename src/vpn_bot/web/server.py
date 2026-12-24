@@ -23,6 +23,7 @@ from vpn_bot.db.models import (
     NodeAccessRecord,
     OrderRecord,
     PaymentMethodRecord,
+    PlanRecord,
     ProcessedUpdateRecord,
     SubscriptionRecord,
 )
@@ -125,9 +126,11 @@ async def summary(request: web.Request) -> web.Response:
         )
 
 
-def _order_payload(order: OrderRecord, subscription: SubscriptionRecord | None = None) -> dict:
+def _order_payload(
+    order: OrderRecord, subscription: SubscriptionRecord | None = None, plans: dict[str, PlanRecord] | None = None
+) -> dict:
     view = order_view(order, subscription=subscription)
-    plan_label, amount_minor, currency = plan_details(order.plan_code)
+    plan_label, amount_minor, currency = plan_details(order.plan_code, plans)
     return {
         "id": order.id,
         "customer_id": order.customer_id,
@@ -152,8 +155,21 @@ def _order_payload(order: OrderRecord, subscription: SubscriptionRecord | None =
 async def orders(request: web.Request) -> web.Response:
     settings: Settings = request.app[SETTINGS_KEY]
     async with make_session_factory(settings)() as session:
-        rows = await VpnBotRepository(session).list_orders_with_subscriptions()
-        return _json({"ok": True, "orders": [_order_payload(order, subscription) for order, subscription in rows]})
+        repo = VpnBotRepository(session)
+        rows = await repo.list_orders_with_subscriptions()
+        methods, plans = await repo.review_catalog()
+        return _json(
+            {
+                "ok": True,
+                "orders": [
+                    {
+                        **_order_payload(order, subscription, plans),
+                        "payment_method": methods.get(order.payment_method_id),
+                    }
+                    for order, subscription in rows
+                ],
+            }
+        )
 
 
 async def customers(request: web.Request) -> web.Response:

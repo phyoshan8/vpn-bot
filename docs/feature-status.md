@@ -8,7 +8,7 @@
 - Button-based packages, account, usage, resend, renewal, setup and support flows
 - My Orders with customer-scoped pages, English and Myanmar menus, and retry feedback
 - One trial per Telegram account after Telegram accepts the key. Configured admins are exempt.
-- Payment number copy, change, back and cancel. Pending includes awaiting payment and under review.
+- Inline payment method selection, native Telegram account-number copy, change, resume and cancel.
 - Admin-only HTTPS Mini App button and independent overview requests
 - Manual payment screenshot submission and admin approve/reject
 - Idempotent order approval and delivery retry/resend state
@@ -19,6 +19,23 @@
 - Customers, orders, clients, payment settings and audit views
 - Customer segments, individual and named-segment Telegram messages, preview, confirmation and delivery audit
 - Mock provisioner, lifecycle warnings, expiry/quota suspension and notification deduplication
+
+### Inline checkout
+
+Purchases and renewals show one button per enabled, configured payment method in catalog order.
+Without a usable method the bot directs the customer to support. Selection shows the order, plan,
+formatted amount, account, localized instructions and the existing chat screenshot step.
+The native Telegram copy button copies only the selected account number.
+Change clears the selection. Back keeps it and returns to packages with a Resume button.
+Approval notifications and review lists identify the selected method by display name.
+Amounts use the current catalog since orders have no price snapshot.
+
+The bot accepts existing `payment:<order>:<method>` and `pay:<change|back|cancel>:<order>` buttons.
+It checks the sender's latest order and the normal 24-hour lifecycle cutoff inside a short write
+transaction. Repeated taps resume the same unsubmitted plan and renewal target.
+Only an unclaimed, awaiting-payment order can select a method or submit its first screenshot.
+Pending review still permits cancellation before approval. Cancellation keeps the method and any
+submitted proof. No payment provider, account details or access keys are encoded in callbacks.
 
 ### Legacy order lifecycle mapping
 

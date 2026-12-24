@@ -104,7 +104,16 @@ async def test_dashboard_orders_exclude_rejected_and_include_amount_fields(store
     async with store() as s:
         repo = VpnBotRepository(s)
         customer = await repo.get_customer_by_telegram_user_id(7)
+        from vpn_bot.db.models import PaymentMethodRecord
+
+        method = PaymentMethodRecord(
+            code="wave", display_name="Wave Money", account_name="private", account_number="synthetic"
+        )
+        s.add(method)
+        plan = await repo.get_plan("30d_50gb")
+        plan.price_minor = 4567
         good = await repo.create_order(customer.id, "30d_50gb")
+        good.payment_method_id = method.id
         rejected = await repo.create_order(customer.id, "30d_50gb")
         rejected.order_status, rejected.payment_status = "rejected", "pending"
         await s.commit()
@@ -116,7 +125,9 @@ async def test_dashboard_orders_exclude_rejected_and_include_amount_fields(store
         payload = await response.json()
         rows = {row["id"]: row for row in payload["orders"]}
         assert rows[rejected_id]["actionable"] is False
-        assert rows[good_id]["amount_display"] == "3,000 MMK"
+        assert rows[good_id]["amount_display"] == "4,567 MMK"
+        assert rows[good_id]["payment_method"] == "Wave Money"
+        assert not {"account_name", "account_number"} & rows[good_id].keys()
         assert rows[good_id]["plan_label"]
         assert rows[rejected_id]["status_label"] == "Payment rejected"
 
