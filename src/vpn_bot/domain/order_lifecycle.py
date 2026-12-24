@@ -44,11 +44,15 @@ def lifecycle(order: Any, subscription: Any = None) -> OrderLifecycle:
         return OrderLifecycle.REJECTED
     if getattr(order, "order_status", "") == "cancelled":
         return OrderLifecycle.CANCELLED
-    if getattr(order, "order_status", "") == "expired" or _trial_expired_without_subscription(order, subscription) or (
-        subscription is not None
-        and (
-            getattr(subscription, "status", "") == "expired"
-            or getattr(subscription, "expires_at", datetime.max) <= datetime.utcnow()
+    if (
+        getattr(order, "order_status", "") == "expired"
+        or _trial_expired_without_subscription(order, subscription)
+        or (
+            subscription is not None
+            and (
+                getattr(subscription, "status", "") == "expired"
+                or getattr(subscription, "expires_at", datetime.max) <= datetime.utcnow()
+            )
         )
     ):
         return OrderLifecycle.EXPIRED
@@ -108,9 +112,13 @@ def order_view(order: Any, locale: str = "en", subscription: Any = None) -> Orde
     label = _LABELS[state][0 if locale == "my" else 1]
     if state is OrderLifecycle.REJECTED:
         label = "ငွေပေးချေမှု ငြင်းပယ်ထားသည်" if locale == "my" else "Payment rejected"
-    elif subscription is not None and state is not OrderLifecycle.REJECTED and (
-        getattr(subscription, "status", "") == "expired"
-        or getattr(subscription, "expires_at", datetime.max) <= datetime.utcnow()
+    elif (
+        subscription is not None
+        and state is not OrderLifecycle.REJECTED
+        and (
+            getattr(subscription, "status", "") == "expired"
+            or getattr(subscription, "expires_at", datetime.max) <= datetime.utcnow()
+        )
     ):
         label = "သက်တမ်းကုန်ပြီ" if locale == "my" else "Expired"
     elif state is OrderLifecycle.FAILED and getattr(order, "created_at", None) is not None:
