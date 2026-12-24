@@ -11,7 +11,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.types import Update
 from aiohttp import web
 from sqlalchemy import func, select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from vpn_bot.bot.display import yangon
 from vpn_bot.bot.handlers.customer import ACCOUNT_CALLBACKS, is_account
@@ -31,6 +31,8 @@ from vpn_bot.domain.enums import SubscriptionStatus
 from vpn_bot.domain.order_lifecycle import order_view, plan_details
 from vpn_bot.integrations.factory import build_provisioner
 from vpn_bot.repositories import VpnBotRepository, pending_filter
+from vpn_bot.services.admin_messages import MessageError, Messenger, history
+from vpn_bot.services.customer_segments import SEGMENTS, customer_page
 from vpn_bot.services.fulfillment import deliver
 from vpn_bot.services.order_approval import approve_order_and_provision
 from vpn_bot.services.payment_rejection import reject_order_payment
@@ -39,6 +41,7 @@ from vpn_bot.web.auth import authenticated_admin
 
 ADMIN_KEY = web.RequestKey("admin_id", int) if hasattr(web, "RequestKey") else "admin_id"
 SETTINGS_KEY = web.AppKey("settings", Settings)
+MESSENGER_KEY = web.AppKey("messenger", Messenger)
 BOT_KEY = web.AppKey("bot", Bot)
 DISPATCHER_KEY = web.AppKey("dispatcher", Dispatcher)
 WEB_ROOT = Path(__file__).with_name("static")
@@ -153,25 +156,50 @@ async def orders(request: web.Request) -> web.Response:
 
 
 async def customers(request: web.Request) -> web.Response:
-    settings: Settings = request.app[SETTINGS_KEY]
-    async with make_session_factory(settings)() as session:
-        rows = await VpnBotRepository(session).list_customers()
+    params = request.query
+    segment = params.get("segment", "")
+    search = params.get("q", "").strip()
+    page = params.get("page", "1")
+    if (
+        (segment and segment not in SEGMENTS)
+        or len(search) > 100
+        or not page.isdecimal()
+        or len(page) > 8
+        or int(page) < 1
+    ):
+        return _json({"ok": False, "error": "Invalid customer filters."}, 400)
+    async with make_session_factory(request.app[SETTINGS_KEY])() as session:
         return _json(
-            {
-                "ok": True,
-                "customers": [
-                    {
-                        "id": row.id,
-                        "telegram_user_id": row.telegram_user_id,
-                        "username": row.username,
-                        "display_name": row.display_name,
-                        "locale": row.locale,
-                        "trial_used": row.trial_used,
-                    }
-                    for row in rows
-                ],
-            }
+            await customer_page(session, search=search, segment=segment, soon=params.get("soon") == "1", page=int(page))
         )
+
+
+async def message_action(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+    except (ValueError, RecursionError):
+        body = None
+    if not isinstance(body, dict):
+        return _json({"ok": False, "error": "Invalid message request."}, 400)
+    service = request.app[MESSENGER_KEY]
+    try:
+        if request.match_info["action"] == "preview":
+            return _json(await service.preview(request[ADMIN_KEY], body))
+        return _json(await service.submit(request[ADMIN_KEY], body), 202)
+    except MessageError as exc:
+        return _json({"ok": False, "error": exc.message}, exc.status)
+    except SQLAlchemyError:
+        # A statement error could include message text or the idempotency key.
+        return _json({"ok": False, "error": "Message database unavailable. Check history."}, 503)
+
+
+async def message_history(request: web.Request) -> web.Response:
+    send_id = request.match_info.get("send_id")
+    async with make_session_factory(request.app[SETTINGS_KEY])() as session:
+        messages = await history(session, int(send_id) if send_id else None)
+    if send_id and not messages:
+        return _json({"ok": False, "error": "Message not found."}, 404)
+    return _json({"ok": True, "messages": messages})
 
 
 async def clients(request: web.Request) -> web.Response:
@@ -436,7 +464,7 @@ async def admin_index(request: web.Request) -> web.FileResponse:
     # Telegram's Mini App and Cloudflare may retain static assets for hours.
     # Version each asset URL from its content so a deploy cannot leave an old
     # JS/CSS bundle attached to the current HTML shell.
-    for asset in ("app.js", "styles.css"):
+    for asset in ("app.js", "customers.js", "styles.css"):
         digest = hashlib.sha256((WEB_ROOT / asset).read_bytes()).hexdigest()[:12]
         index = index.replace(f'/admin/static/{asset}"', f'/admin/static/{asset}?v={digest}"')
     return web.Response(
@@ -449,7 +477,7 @@ async def admin_index(request: web.Request) -> web.FileResponse:
 
 async def admin_static_asset(request: web.Request) -> web.Response:
     asset = request.match_info["asset"]
-    if asset not in {"app.js", "styles.css"}:
+    if asset not in {"app.js", "customers.js", "styles.css"}:
         raise web.HTTPNotFound()
     path = WEB_ROOT / asset
     content_type = "application/javascript" if asset.endswith(".js") else "text/css"
@@ -465,12 +493,17 @@ def create_web_app(settings: Settings, bot: Bot, dispatcher: Dispatcher) -> web.
     app[SETTINGS_KEY] = settings
     app[BOT_KEY] = bot
     app[DISPATCHER_KEY] = dispatcher
+    app[MESSENGER_KEY] = Messenger(make_session_factory(settings), bot)
+    app.on_shutdown.append(app[MESSENGER_KEY].close)
     app.router.add_post("/telegram/webhook", webhook)
     app.router.add_get("/sub/{token}", subscription_feed)
     app.router.add_get("/admin-api/health", health)
     app.router.add_get("/admin-api/summary", summary)
     app.router.add_get("/admin-api/orders", orders)
     app.router.add_get("/admin-api/customers", customers)
+    app.router.add_post("/admin-api/messages/{action:preview|send}", message_action)
+    app.router.add_get("/admin-api/messages", message_history)
+    app.router.add_get("/admin-api/messages/{send_id:[0-9]{1,18}}", message_history)
     app.router.add_get("/admin-api/clients", clients)
     app.router.add_get("/admin-api/actions", actions)
     app.router.add_get("/admin-api/payment-methods", payment_methods)

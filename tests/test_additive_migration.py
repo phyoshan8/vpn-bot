@@ -21,6 +21,9 @@ def test_migration_preserves_existing_order(tmp_path):
             VALUES(9,1,'30d_50gb','awaiting_payment','pending','not_started','new','pending',0,CURRENT_TIMESTAMP)""")
         before = conn.execute("SELECT * FROM orders").fetchall()
     migrate("head")
+    migrate("head")
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT * FROM orders").fetchall() == before
         assert conn.execute("SELECT * FROM order_work").fetchall() == []
+        for table in ("admin_messages", "message_receipts", "message_exclusions"):
+            assert conn.execute(f"SELECT * FROM {table}").fetchall() == []

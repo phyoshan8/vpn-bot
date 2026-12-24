@@ -19,7 +19,7 @@ test('Mini App sends Telegram authorization and keeps orders if settings fail', 
     },
     async fetch(path, options) {
       calls.push(options.headers.Authorization);
-      if (path.endsWith('payment-methods')) throw new Error('settings unavailable');
+      if (path.split('?')[0].endsWith('payment-methods')) throw new Error('settings unavailable');
       return {ok:true, status:200, json:async()=>path.includes('/orders')?
         {orders:[
           {id:13,order_status:'awaiting_payment',payment_status:'pending',actionable:true,plan_label:'Premium',amount_display:'3,000 MMK',status_label:'Awaiting payment'},

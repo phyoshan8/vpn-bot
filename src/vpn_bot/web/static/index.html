@@ -15,7 +15,29 @@
       <div class="panel"><div class="panel-title"><h2>Pending orders</h2><button data-go="orders">အားလုံးကြည့်ရန်</button></div><div id="pending-preview"></div></div>
     </section>
     <section id="orders" class="view"><div class="panel"><h2>Orders</h2><div id="orders-list"></div></div></section>
-    <section id="customers" class="view"><div class="panel"><h2>Customers</h2><div id="customers-list"></div></div></section>
+    <section id="customers" class="view">
+      <div class="panel">
+        <div class="panel-title"><h2>Customers</h2><button id="history-link">Message history ↓</button></div>
+        <input id="customer-search" type="search" aria-label="Find customers" placeholder="Name, @user, Telegram ID, #ID" maxlength="100">
+        <div id="segments" aria-label="Customer segments"></div>
+        <div class="directory-tools">
+          <label><input id="soon" type="checkbox"> Expires within 72h</label>
+          <span>Newest first</span>
+        </div>
+        <button id="bulk" class="action approve" hidden></button>
+        <div id="customers-list" aria-live="polite"></div>
+        <div id="pager" class="directory-tools"></div>
+      </div>
+      <div class="panel" id="message-history">
+        <h2>Message history</h2>
+        <div id="history-list"></div>
+      </div>
+      <dialog id="composer" aria-labelledby="composer-title">
+        <div class="panel-title"><h2 id="composer-title"></h2><button class="action" id="close-dialog" aria-label="Close">✕</button></div>
+        <div id="composer-content"></div>
+        <p id="message-error" role="alert"></p>
+      </dialog>
+    </section>
     <section id="clients" class="view"><div class="panel"><h2>Clients</h2><div id="clients-list"></div></div></section>
     <section id="settings" class="view"><div class="panel"><h2>Payment methods</h2><div id="payment-list"></div></div><div class="panel"><h2>Audit log</h2><div id="actions-list"></div></div></section>
   </main>
@@ -28,5 +50,6 @@
   </nav>
   <div id="toast" role="status"></div>
   <script src="/admin/static/app.js"></script>
+  <script src="/admin/static/customers.js"></script>
 </body>
 </html>

@@ -17,6 +17,7 @@
 - Admin Mini App authentication through Telegram initData
 - Development-only bearer token for local dashboard testing
 - Customers, orders, clients, payment settings and audit views
+- Customer segments, individual and named-segment Telegram messages, preview, confirmation and delivery audit
 - Mock provisioner, lifecycle warnings, expiry/quota suspension and notification deduplication
 
 ### Legacy order lifecycle mapping
@@ -54,3 +55,50 @@ Never point an untested adapter at a live panel. Start with VPN_BOT_PROVISIONER=
 - The additive `order_work` table keeps provisioning identities, trial reservations and delivery receipts. Preserve it on rollback. SQLite uses short immediate writes with bounded lock retries. Journal mode stays unchanged because WAL requires compatible local storage.
 - An interrupted new purchase can retry after its three-minute lease expires. A remote timeout after Telegram acceptance can repeat the same key. Compare order, inbound and identity before resolving any pre-migration in-flight order or uncertain renewal manually. Never match a remote client by email alone.
 - Historical trial flags are preserved. Review flagged accounts against order, provisioning and delivery records before any separately authorized correction. Older versions could mark a trial used before sending and lack a receipt. Absence of a receipt alone is inconclusive.
+
+
+## Customers and Telegram messages
+
+`services/customer_segments.py` reads a single ordered projection of customers, subscriptions, configured plans,
+unlinked historical orders and message exclusions. The directory, preview and send use the same classifier.
+Dates use UTC internally and Asia/Yangon (MMT) in the Mini App. The first matching segment wins.
+
+1. `paid_active` has a valid non-trial subscription.
+2. `trial_active` has a valid trial, including a delivered legacy trial with no matching subscription whose
+   expiry can be inferred from creation time plus the configured plan duration.
+3. `paid_expired` has non-trial subscription history or an approved or delivered non-trial order without
+   a matching subscription. This includes paid customers awaiting provisioning. Payment alone never grants active access.
+4. `trial_expired` has trial history, a delivered trial or the existing trial-used flag.
+5. `never_started` has none of this evidence.
+
+Validity requires active or trial status, quota remaining and expiry strictly after the evaluation time.
+The latest expiry within the winning class is displayed. Missing or malformed dates cannot establish validity.
+Suspended and exhausted subscriptions count as inactive even before the displayed expiry. Linked renewals
+use the updated subscription. Configured trial plans, trial status, legacy trial code prefixes and trial
+operations identify free trials. Rejected and cancelled orphan orders and undelivered trial reservations are ignored.
+An active expiry within 72 hours gets a secondary badge.
+
+`GET /admin-api/customers` accepts q, segment, soon=1 and page. Search and the expiry toggle narrow the
+counts before applying the segment and newest-first 25-row page. Counts include excluded customers.
+Open one customer or choose a named segment with search and the expiry toggle cleared. Segment sends cover
+all pages. There is no send-to-all action. Inspect the exact plain text, sample, eligible count and exclusions
+before confirming. Segment confirmation requires the checkbox and the final send button.
+
+`POST /admin-api/messages/preview` takes body and exactly one of customer_id or segment. A preview lives in
+the webhook process for five minutes and is bound to its admin, body, target and audience. Only its
+idempotency_key and confirmed=true are accepted by `POST /admin-api/messages/send`. Changes to eligible
+recipients or the exclusion count require a fresh preview. Five new submissions per minute per admin are
+allowed. The single webhook service serializes deliveries, waits at least 100 ms between recipients,
+respects Telegram flood delays and retries only an explicit rate-limit response once. Any row in
+message_exclusions (including opted_out) prevents delivery. Forbidden and unreachable results add a row.
+
+`GET /admin-api/messages` returns the latest 25 sends. Append /{id} for one audit entry. Bodies are kept
+in the application database for accountability. Keep secrets out of messages. Delivery totals are derived
+from durable recipient receipts. Check history on a timeout. An interrupted queue is marked on webhook
+restart and never replayed automatically. An in-flight receipt can mean Telegram accepted a message
+before the local write finished. Investigate before manually sending again.
+
+Before deploying, create and verify a consistent backup of the application database. With the production
+service environment and correct working directory, apply Alembic revision `72cb5f83a17d` via
+`.venv/bin/alembic upgrade head`. This migration only creates missing admin_messages, message_receipts and
+message_exclusions tables. Keep all three on application rollback. Never downgrade or reseed the database.
