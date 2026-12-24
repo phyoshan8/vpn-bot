@@ -6,6 +6,12 @@ const keyNames = {
 };
 const keySources = {order:'Order', trial:'Trial', orphan:'Orphan', manual:'Manual'};
 const keyState = {page:1, version:0, timer:null, owner:null};
+const keyContact = typeof contactButton === 'function' ? contactButton : c => {
+  const username = String(c?.username || '').trim().replace(/^@/, '');
+  const href = /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(username) ? `https://t.me/${username}` :
+    (/^[1-9][0-9]{0,19}$/.test(String(c?.telegram_user_id || '')) ? `tg://user?id=${c.telegram_user_id}` : '');
+  return href ? `<a class="action" target="_blank" rel="noopener" href="${href}">Open chat</a>` : '';
+};
 const keyPost = (path, body) => api('/admin-api/keys/' + path, {method:'POST',body:JSON.stringify(body)});
 const gbText = bytes => bytes == null ? 'Unknown' : Number((bytes / 1024**3).toFixed(3)) + ' GB';
 const limitText = bytes => bytes === 0 ? 'Unlimited' : gbText(bytes);
@@ -25,14 +31,14 @@ function keyCard(k, i) {
     <div class="key-heading"><strong>#${k.id} · ${displayPlan(k)}</strong>
       <span class="badge">${keySources[k.source]}</span>
       <span class="badge ${k.status === 'active' ? 'good':'warn'}">${html(k.status)}</span></div>
-    <div class="meta">${ownerName(k.customer)}</div>
+    <div class="meta">${ownerName(k.customer)} ${keyContact(k.customer)}</div>
     <div class="meta">Expiry · ${localTime(k.expires_at)} · ${html(k.masked.join(', ') || 'Key hidden')}</div>
     <p>${gbText(k.used)} used / ${limitText(k.limit_bytes)}</p>
     <div class="meta">↑ ${gbText(k.upload)} · ↓ ${gbText(k.download)} · Remaining ${k.limit_bytes===0?'Unlimited':gbText(k.remaining)}</div>
     <div class="meta">Last online · ${localTime(k.last_online)}<br>Usage checked · ${localTime(k.refreshed)}</div>
     ${k.note ? '<p class="key-note">' + html(k.note) + '</p>' : ''}
     ${k.sync ? '<p class="key-warning">' + html(k.sync) + ' · Check audit and panel before retrying.</p>' : ''}
-    <div class="key-actions">${disabled ? '' : actions.map(a=>keyButton(a,i)).join('')}</div>
+    <div class="key-actions">${k.customer ? `<button class="action" data-message-customer="${k.customer.id}" data-customer='${JSON.stringify(k.customer)}'>Message via bot</button>` : ''}${disabled ? '' : actions.map(a=>keyButton(a,i)).join('')}</div>
   </article>`;
 }
 
