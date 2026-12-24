@@ -38,6 +38,27 @@
         <p id="message-error" role="alert"></p>
       </dialog>
     </section>
+    <section id="keys" class="view">
+      <div class="panel">
+        <div class="panel-title"><h2>Keys</h2><button id="key-history">Key audit</button></div>
+        <input type="search" maxlength="100" id="key-search" placeholder="Customer, #key ID or masked UUID" aria-label="Search keys">
+        <div class="key-filters">
+          <select id="key-source" aria-label="Source">
+            <option value="">All sources</option><option value="manual">Manual</option>
+            <option value="orphan">Orphan</option><option value="order">Order</option><option value="trial">Trial</option>
+          </select>
+          <select id="key-status" aria-label="Status">
+            <option value="">All statuses</option><option>active</option><option>expired</option>
+            <option>revoked</option><option>suspended</option><option>failed</option><option>pending</option>
+          </select>
+          <select id="key-sort" aria-label="Sort by expiry">
+            <option value="soonest">Expiry ↑</option><option value="latest">Expiry ↓</option>
+          </select>
+        </div>
+        <p class="meta">Orphans have no linked order and have not yet been adopted. Create or import from Customers → Manual Key.</p>
+        <div id="key-results" aria-live="polite"></div>
+      </div>
+    </section>
     <section id="clients" class="view"><div class="panel"><h2>Clients</h2><div id="clients-list"></div></div></section>
     <section id="settings" class="view"><div class="panel"><h2>Payment methods</h2><div id="payment-list"></div></div><div class="panel"><h2>Audit log</h2><div id="actions-list"></div></div></section>
   </main>
@@ -45,11 +66,17 @@
     <button class="active" data-go="overview">⌂<span>Home</span></button>
     <button data-go="orders">▤<span>Orders</span></button>
     <button data-go="customers">◎<span>Customers</span></button>
+    <button data-go="keys">⚿<span>Keys</span></button>
     <button data-go="clients">◉<span>Clients</span></button>
     <button data-go="settings">⚙<span>Settings</span></button>
   </nav>
+  <dialog id="key-dialog" aria-labelledby="key-title">
+    <div class="panel-title"><h2 id="key-title"></h2><button type="button" class="action" id="key-close" aria-label="Close key details">✕</button></div>
+    <div id="key-content"></div><p role="alert" id="key-error"></p>
+  </dialog>
   <div id="toast" role="status"></div>
   <script src="/admin/static/app.js"></script>
   <script src="/admin/static/customers.js"></script>
+  <script src="/admin/static/keys.js"></script>
 </body>
 </html>

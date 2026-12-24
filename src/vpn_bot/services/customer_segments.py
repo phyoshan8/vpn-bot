@@ -35,9 +35,13 @@ def classify(rows, now):
     # Keep the furthest expiry in each class, independent of insert order or renewals in place.
     evidence = {"trial_expired": None} if rows[0].trial_used else {}
     for row in rows:
-        if not row.code:
+        if row.kind is None and row.status in {None, "pending", "failed"}:
             continue
-        free = row.is_trial or row.kind == "trial" or row.status == "trial" or trial(row.code)
+        # A manual plan is paid unless its catalogue entry explicitly marks a trial.
+        free = row.is_trial or (
+            getattr(row, "source", None) != "manual"
+            and (row.kind == "trial" or row.status == "trial" or trial(row.code or ""))
+        )
         expiry = utc(row.end_date)
         active = row.status in {"active", "trial"} and row.has_quota
         if row.kind is not None:
@@ -65,11 +69,12 @@ def projection(customer_id, search):
         Sub.customer_id,
         Sub.plan_code.label("code"),
         Sub.status,
-        (Sub.used_gb < Sub.quota_gb).label("has_quota"),
+        and_(Sub.revoked_at.is_(None), ~Sub.exhausted).label("has_quota"),
         cast(Sub.expires_at, String).label("end_date"),
         literal(None).label("kind"),
         literal(None).label("start_date"),
         literal(False).label("delivered"),
+        Sub.source,
     )
     orphan = (
         select(
@@ -81,6 +86,7 @@ def projection(customer_id, search):
             Order.operation,
             cast(Order.created_at, String),
             Order.delivery_status == "delivered",
+            literal(None),
         )
         .outerjoin(Sub, and_(Sub.id == Order.subscription_id, Sub.customer_id == Order.customer_id))
         .where(
@@ -150,6 +156,7 @@ def customer_view(rows, now):
         "trial_used": customer.trial_used,
         "locale": customer.locale,
         "segment": segment,
+        "has_manual": any(row.source == "manual" for row in rows),
         "expires_at": yangon(expiry).isoformat() if expiry else None,
         "expiring_soon": segment.endswith("_active") and expiry - now <= SOON,
         "excluded": customer.reason or ("unreachable" if customer.telegram_user_id <= 0 else None),

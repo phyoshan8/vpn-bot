@@ -102,3 +102,41 @@ Before deploying, create and verify a consistent backup of the application datab
 service environment and correct working directory, apply Alembic revision `72cb5f83a17d` via
 `.venv/bin/alembic upgrade head`. This migration only creates missing admin_messages, message_receipts and
 message_exclusions tables. Keep all three on application rollback. Never downgrade or reseed the database.
+
+## Manual keys and orphan adoption
+
+Keys are existing subscription rows with their existing node mappings. Revision `b7e91c5a2d40` adds
+nullable metadata and the `key_audit` table. There is no order creation or historical backfill.
+The source is Manual after explicit creation, adoption or import. Otherwise a subscription without
+a linked order is Orphan. Linked trials are Trial and other linked subscriptions are Order.
+
+- In Customers, open an owner to create a manual key or adopt one of their orphans. Leaving plan
+  and traffic blank on adoption preserves the current values and never contacts the panel. The
+  identity, owner, expiry and original link stay in place. The confirmation shows the stored time
+  as well as Myanmar time. An expired orphan stays expired until separately renewed.
+- In Keys, filter by source or status, search by owner, subscription number or the displayed masked
+  identifier, and sort by expiry. Key audit shows the latest 30 operations and safe before/after data.
+  Only a confirmed resend delivers the existing link to its owner. It respects message exclusions.
+- Enter UTC for an absolute expiry. Days extend the later of now or the existing expiry. Renewal
+  re-enables revoked, suspended or expired access. Traffic is in binary GB. Zero means unlimited.
+  Leave blank to preserve, add GB to the existing limit or set an absolute total. No action resets
+  counters. Usage refresh reads client counters and limits, sums usage across verified identities
+  and keeps cached data on failure. Use refresh before renewing when the panel limit has changed.
+- Manual non-trial and unclassified keys are paid entitlements. Only explicit trial plans make a
+  manual key a trial. Legacy orphan trials retain the plan/status hints until adopted. The shared
+  directory classifier excludes pending or failed creations. Revocation retains history and never
+  grants active access. A customer with another valid subscription retains that entitlement.
+- Panel-only discovery is scoped to the selected customer. It requires a matching nonzero Telegram
+  owner, one inbound, a unique client identifier, a dated expiry and no matching local mapping or
+  inline key. Import rechecks the binding and requests a unique matching VLESS link. Ambiguous,
+  shared, undated or unowned clients require operator review and cannot be silently assigned.
+- All key operations use the existing admin middleware. The API below /admin-api/keys supports
+  POST list, discover, preview and confirm plus GET audit. Five-minute previews bind the admin,
+  owner and changes. The durable operation digest is unique. Creation, retry, import and resend
+  share a five-per-minute limit per admin. The query and audit responses never include raw links,
+  client identifiers, credentials or provisioning seeds.
+- A pending audit reserves the operation before remote work. A failed or interrupted operation
+  requires inspection. Do not create a second key to resolve uncertain delivery. Retry creation
+  reuses the stored seed and checks the original client identity on each inbound. Verify the same
+  configured nodes before retrying. A partial multi-inbound edit may require panel reconciliation.
+  Do not replay an uncertain Telegram send. Keep the audit and all metadata on rollback.

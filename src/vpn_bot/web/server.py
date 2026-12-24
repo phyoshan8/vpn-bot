@@ -38,6 +38,7 @@ from vpn_bot.services.order_approval import approve_order_and_provision
 from vpn_bot.services.payment_rejection import reject_order_payment
 from vpn_bot.services.payments import configured
 from vpn_bot.web.auth import authenticated_admin
+from vpn_bot.web.keys import install_key_routes
 
 ADMIN_KEY = web.RequestKey("admin_id", int) if hasattr(web, "RequestKey") else "admin_id"
 SETTINGS_KEY = web.AppKey("settings", Settings)
@@ -339,6 +340,8 @@ async def set_client_status(request: web.Request) -> web.Response:
         subscription = await session.get(SubscriptionRecord, subscription_id)
         if subscription is None:
             return _json({"ok": False, "error": "subscription_not_found"}, 404)
+        if subscription.revoked_at or subscription.key_sync:
+            return _json({"ok": False, "error": "Use Keys to manage this subscription."}, 409)
         nodes = (
             (await session.execute(select(NodeAccessRecord).where(NodeAccessRecord.subscription_id == subscription_id)))
             .scalars()
@@ -348,8 +351,8 @@ async def set_client_status(request: web.Request) -> web.Response:
             await build_provisioner(settings).set_subscription_enabled(
                 [node.remote_client_id for node in nodes if node.remote_client_id], enabled
             )
-        except Exception as exc:
-            return _json({"ok": False, "error": "provisioner_update_failed", "detail": str(exc)[:200]}, 409)
+        except Exception:
+            return _json({"ok": False, "error": "provisioner_update_failed"}, 409)
         subscription.status = SubscriptionStatus.ACTIVE.value if enabled else SubscriptionStatus.SUSPENDED.value
         subscription.disable_reason = None if enabled else "admin"
         for node in nodes:
@@ -444,10 +447,17 @@ async def subscription_feed(request: web.Request) -> web.Response:
     settings: Settings = request.app[SETTINGS_KEY]
     async with make_session_factory(settings)() as session:
         subscription = await VpnBotRepository(session).get_subscription_by_access_token(token)
-        if subscription is None or subscription.status not in {
-            SubscriptionStatus.ACTIVE.value,
-            SubscriptionStatus.TRIAL.value,
-        }:
+        if (
+            subscription is None
+            or subscription.revoked_at
+            or subscription.exhausted
+            or subscription.expires_at <= datetime.utcnow()
+            or subscription.status
+            not in {
+                SubscriptionStatus.ACTIVE.value,
+                SubscriptionStatus.TRIAL.value,
+            }
+        ):
             raise web.HTTPNotFound()
         result = await session.execute(
             select(NodeAccessRecord)
@@ -464,7 +474,7 @@ async def admin_index(request: web.Request) -> web.FileResponse:
     # Telegram's Mini App and Cloudflare may retain static assets for hours.
     # Version each asset URL from its content so a deploy cannot leave an old
     # JS/CSS bundle attached to the current HTML shell.
-    for asset in ("app.js", "customers.js", "styles.css"):
+    for asset in ("app.js", "customers.js", "keys.js", "styles.css"):
         digest = hashlib.sha256((WEB_ROOT / asset).read_bytes()).hexdigest()[:12]
         index = index.replace(f'/admin/static/{asset}"', f'/admin/static/{asset}?v={digest}"')
     return web.Response(
@@ -477,7 +487,7 @@ async def admin_index(request: web.Request) -> web.FileResponse:
 
 async def admin_static_asset(request: web.Request) -> web.Response:
     asset = request.match_info["asset"]
-    if asset not in {"app.js", "customers.js", "styles.css"}:
+    if asset not in {"app.js", "customers.js", "keys.js", "styles.css"}:
         raise web.HTTPNotFound()
     path = WEB_ROOT / asset
     content_type = "application/javascript" if asset.endswith(".js") else "text/css"
@@ -495,6 +505,7 @@ def create_web_app(settings: Settings, bot: Bot, dispatcher: Dispatcher) -> web.
     app[DISPATCHER_KEY] = dispatcher
     app[MESSENGER_KEY] = Messenger(make_session_factory(settings), bot)
     app.on_shutdown.append(app[MESSENGER_KEY].close)
+    install_key_routes(app, settings, app[MESSENGER_KEY], ADMIN_KEY)
     app.router.add_post("/telegram/webhook", webhook)
     app.router.add_get("/sub/{token}", subscription_feed)
     app.router.add_get("/admin-api/health", health)

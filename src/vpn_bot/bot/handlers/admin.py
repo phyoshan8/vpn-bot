@@ -102,7 +102,7 @@ def _format_customer_search_result(
                 f"Plan: {subscription.plan_code}",
                 f"Usage: {subscription.used_gb} / {subscription.quota_gb} GB",
                 f"Expires: {subscription.expires_at:%Y-%m-%d}",
-                f"Access link: {subscription.subscription_link or 'Not delivered yet.'}",
+                "Access link: Hidden" if subscription.subscription_link else "Access link: Not delivered yet.",
             ]
         )
     return "\n".join(lines)

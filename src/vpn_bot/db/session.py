@@ -21,8 +21,8 @@ from vpn_bot.domain.models import DEFAULT_PLANS
 def make_engine(settings: Settings):
     if settings.db_url.startswith("sqlite"):
         options = {} if ":memory:" in settings.db_url else {"poolclass": NullPool}
-        return create_async_engine(settings.db_url, connect_args={"timeout": 0.35}, **options)
-    return create_async_engine(settings.db_url)
+        return create_async_engine(settings.db_url, hide_parameters=True, connect_args={"timeout": 0.35}, **options)
+    return create_async_engine(settings.db_url, hide_parameters=True)
 
 
 @lru_cache(maxsize=16)

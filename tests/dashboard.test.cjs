@@ -33,3 +33,25 @@ test('Mini App sends Telegram authorization and keeps orders if settings fail', 
   assert.doesNotMatch(elements['#pending-preview'].innerHTML,/Order #20/);
   assert.match(elements['#summary'].notice,/settings unavailable/);
 });
+
+test('Keys renders a masked orphan, escapes notes and offers adoption only for orphans', () => {
+  const js = fs.readFileSync('src/vpn_bot/web/static/keys.js', 'utf8');
+  const context = {
+    find: () => ({}),
+    html: s => String(s).replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+    localTime: () => 'MMT', nameOf: () => 'Owner'
+  };
+  vm.runInNewContext(js,context);
+  const key = {
+    id: 1, masked: ['1234…abcd'], customer: {telegram_user_id: 7}, status: 'active',
+    source: 'orphan', note: '<b>test</b>', limit_bytes: 0, used: 0
+  };
+  const orphan = context.keyCard(key, 0);
+  assert.match(orphan,/Adopt orphan/);
+  assert.match(orphan,/1234…abcd/);
+  assert.match(orphan,/Unlimited/);
+  assert.doesNotMatch(orphan,/<b>test/);
+  const revoked = context.keyCard({...key, source:'manual', status:'revoked'}, 0);
+  assert.doesNotMatch(revoked,/Adopt orphan|Resend/);
+  assert.match(revoked,/Renew/);
+});

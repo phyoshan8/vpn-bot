@@ -46,7 +46,7 @@ def yangon(dt):
 
 
 def access_link(sub):
-    if sub and sub.status in {"trial", "active"} and not expired(sub):
+    if sub and sub.status in {"trial", "active"} and not expired(sub) and not getattr(sub, "exhausted", False):
         return sub.subscription_link
     return None
 
@@ -91,7 +91,9 @@ def status(sub, locale, order=None):
             return tr(locale, "လင့်ခ်ပို့မရပါ။ ထပ်ကြိုးစားပါ။", "Delivery failed · Retry from Account")
         if order.delivery_status == "pending":
             return tr(locale, "လင့်ခ်ပို့ရန် စောင့်နေသည်", "Waiting for delivery")
-    if sub and sub.status == "suspended":
+    if sub and sub.status == "revoked":
+        return tr(locale, "ပိတ်သိမ်းထားသည်", "Revoked")
+    if sub and (sub.status == "suspended" or getattr(sub, "exhausted", False)):
         return tr(locale, "ယာယီရပ်ထားသည်", "Suspended")
     if sub and sub.status in {"active", "trial"}:
         return tr(locale, "အသုံးပြုနိုင်သည်", "Active")

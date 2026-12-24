@@ -44,3 +44,36 @@ button.customer-info:hover .row-title {color:#bab2ff}
   #customers .panel {padding:12px}
   #segments button {font-size:12px}
 }
+
+nav {grid-template-columns:repeat(6,minmax(0,1fr))}
+#key-dialog {
+  width:min(94vw,500px);max-height:86dvh;background:var(--panel);color:var(--text);
+  padding:18px;border-radius:18px;border:1px solid var(--line);overflow-wrap:anywhere
+}
+#key-dialog::backdrop {background:rgba(3,5,14,.84)}
+#key-dialog h2,#keys h2 {margin:0}
+#key-dialog .panel-title,#keys .panel-title {margin-bottom:16px}
+#key-dialog label {display:grid;gap:6px;font-size:14px}
+#key-form {display:grid;gap:14px}
+#key-search,.key-filters select,#key-form :is(input,select,textarea) {
+  width:100%;min-width:0;padding:11px;border:1px solid var(--line);border-radius:12px;
+  background:var(--bg);color:var(--text);font:inherit
+}
+.key-filters {display:grid;grid-template-columns:1fr 1fr .9fr;gap:6px;margin:10px 0}
+.key-filters select {padding:10px 3px;font-size:13px}
+.key-heading,.key-actions {display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.key-actions {margin-top:14px}
+.key-card {padding:16px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.key-card p,#key-form .meta {margin:8px 0}
+.key-note,#key-content details p {white-space:pre-wrap;font-size:14px;color:#c0cbed}
+.key-warning {color:#ffd18b}
+#key-error {color:#ff9caf}
+#key-error:empty {display:none}
+#key-dialog button:disabled {opacity:.6;cursor:default}
+#key-confirm,#key-form button {width:100%;min-height:44px}
+@media(max-width:400px){
+  nav button span {font-size:9px}
+  #keys .panel {padding:13px}
+  .key-filters {grid-template-columns:1fr 1fr}
+  #key-sort {grid-column:span 2}
+}
