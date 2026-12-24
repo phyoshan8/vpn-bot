@@ -200,3 +200,15 @@ async def test_legacy_interrupted_approval_requires_reconciliation(store):
     for _ in range(2):
         assert not (await approve(store, oid, provider)).subscription_id
     provider.provision_subscription.assert_not_awaited()
+
+
+async def test_retrying_approval_resumes_with_existing_work_identity(store):
+    oid = await purchase(store)
+    first = SimpleNamespace(provision_subscription=AsyncMock(side_effect=TimeoutError()))
+    failed = await approve(store, oid, first)
+    assert failed.provisioning_status == "retrying"
+    second = SimpleNamespace(provision_subscription=AsyncMock(return_value="mock://resumed"))
+    resumed = await approve(store, oid, second)
+    assert resumed.provisioning_status == "provisioned"
+    assert resumed.subscription_id is not None
+    second.provision_subscription.assert_awaited_once()

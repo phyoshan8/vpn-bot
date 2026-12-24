@@ -70,6 +70,12 @@ class ThreeXUIClient(KeyOperations):
             headers=headers,
         )
         resp.raise_for_status()
+        try:
+            payload = resp.json()
+        except ValueError as exc:
+            raise ValueError("3x-ui login returned invalid JSON") from exc
+        if not payload.get("success", False):
+            raise ValueError("3x-ui authentication failed")
         # 3x-ui sets session cookie
         self._cookies = dict(client.cookies)
 
