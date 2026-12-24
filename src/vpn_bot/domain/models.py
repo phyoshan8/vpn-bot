@@ -67,7 +67,7 @@ class Subscription:
         return self.usage_percent() >= threshold_percent and self.used_gb < self.quota_gb
 
     def hard_limit_reached(self, now: datetime) -> bool:
-        return now >= self.expires_at or self.used_gb >= self.quota_gb
+        return now >= self.expires_at or (self.quota_gb > 0 and self.used_gb >= self.quota_gb)
 
 
 @dataclass(slots=True)

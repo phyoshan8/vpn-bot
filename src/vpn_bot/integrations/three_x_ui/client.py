@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 from urllib.parse import quote, urlencode, urlparse
 
@@ -11,10 +12,11 @@ import httpx
 
 from vpn_bot.config import Settings
 from vpn_bot.domain.models import Subscription
+from vpn_bot.integrations.three_x_ui.keys import KeyOperations, millis
 
 
 @dataclass(slots=True)
-class ThreeXUIClient:
+class ThreeXUIClient(KeyOperations):
     settings: Settings
     _client: httpx.AsyncClient | None = None
     _cookies: dict[str, str] | None = None
@@ -22,6 +24,9 @@ class ThreeXUIClient:
 
     async def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
+            # HTTP request URLs include the private panel path and client identifiers.
+            logging.getLogger("httpx").setLevel(logging.WARNING)
+            logging.getLogger("httpcore").setLevel(logging.WARNING)
             panel_url = self._normalized_panel_url()
             self._client = httpx.AsyncClient(
                 # Keep the optional 3x-ui web base path, e.g.
@@ -114,10 +119,12 @@ class ThreeXUIClient:
                 return inbound["id"]
         return None
 
-    async def _add_client(self, inbound_id: int, email: str, total_gb: int, expiry_days: int, client_uuid: str) -> str:
+    async def _add_client(
+        self, inbound_id: int, email: str, total_gb: int, expires_at: datetime, client_uuid: str
+    ) -> str:
         """Add client to inbound, return client UUID."""
 
-        expiry_time = int((datetime.utcnow() + timedelta(days=expiry_days)).timestamp() * 1000)
+        expiry_time = millis(expires_at)
         client_settings = {
             "id": client_uuid,
             "uuid": client_uuid,
@@ -139,7 +146,7 @@ class ThreeXUIClient:
         resp.raise_for_status()
         data = resp.json()
         if not data.get("success", False):
-            raise ValueError(data.get("msg") or "3x-ui failed to add client")
+            raise ValueError("3x-ui failed to add client")
         return client_uuid
 
     async def _get_inbound_config(self, inbound_id: int) -> dict[str, Any]:
@@ -226,7 +233,7 @@ class ThreeXUIClient:
             if not self._matches(inbound, email, client_uuid):
                 try:
                     await self._add_client(
-                        inbound_id, email, subscription.quota_gb, subscription.duration_days, client_uuid
+                        inbound_id, email, subscription.quota_gb, subscription.expires_at, client_uuid
                     )
                 except (ValueError, httpx.HTTPError):
                     # A timed-out POST may have succeeded. Verify both identifiers on this inbound.

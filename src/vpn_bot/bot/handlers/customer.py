@@ -50,13 +50,25 @@ def _plan_code_for_purchase_text(text: str | None) -> str | None:
     return PURCHASE_TEXT_TO_PLAN_CODE.get(text or "")
 
 
+def _can_renew(subscription):
+    return bool(
+        subscription
+        and subscription.plan_code
+        and subscription.plan_code != "custom"
+        and not trial(subscription.plan_code)
+        and subscription.status not in {"trial", "revoked"}
+        and not subscription.key_sync
+    )
+
+
 def _format_account_text(subscription: SubscriptionRecord | None, locale: str = "en") -> str:
     if subscription is None:
         return tr(locale, "အကောင့် မရှိသေးပါ။ ဝယ်ရန်ကို နှိပ်ပါ။", "No subscription yet. Tap Buy to choose a plan.")
+    limit = f"{subscription.quota_gb} GB" if subscription.quota_gb else tr(locale, "အကန့်အသတ်မရှိ", "Unlimited")
     lines = [
         tr(locale, "👤 <b>သင့်အကောင့်</b>", "👤 <b>My Account</b>"),
         f"📦 {tr(locale, 'အစီအစဉ်', 'Plan')}: <b>{plan_name(subscription.plan_code, locale, subscription)}</b>",
-        f"📊 {tr(locale, 'အသုံးပြုမှု', 'Usage')}: <b>{subscription.used_gb} / {subscription.quota_gb} GB</b>",
+        f"📊 {tr(locale, 'အသုံးပြုမှု', 'Usage')}: <b>{subscription.used_gb} / {limit}</b>",
         "📌 " + status(subscription, locale),
         expiry_text(subscription, locale),
     ]
@@ -116,9 +128,7 @@ async def show_account(event, message):
             if not await deliver(factory, event.bot, pending):
                 await answer(tr(locale, "ခဏနေ ပြန်ကြိုးစားပါ။", "Delivery pending. Please retry shortly."))
             return
-        markup = customer_actions(
-            locale, link=access_link(sub), renew=bool(sub and not trial(sub.plan_code) and sub.status != "trial")
-        )
+        markup = customer_actions(locale, link=access_link(sub), renew=_can_renew(sub))
         await asyncio.wait_for(answer(_format_account_text(sub, locale), reply_markup=markup), 10)
     except Exception as exc:
         logging.warning("Account response failed category=%s", type(exc).__name__)
@@ -217,7 +227,7 @@ async def menu_action(event, message, key):
             )
         elif key == "renew":
             subscription = await repo.get_latest_subscription_for_telegram_user(customer.telegram_user_id)
-            if subscription is None or subscription.status == "trial" or trial(subscription.plan_code):
+            if subscription is None or not _can_renew(subscription):
                 await message.answer(tr(locale, "Renew လုပ်ရန် account မရှိသေးပါ။", "No account is available to renew."))
             else:
                 order = await repo.create_order(customer.id, subscription.plan_code, notes="renewal")

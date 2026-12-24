@@ -29,11 +29,13 @@ async def run_lifecycle_once(settings: Settings, bot: Bot | None, now: datetime 
             .where(SubscriptionRecord.status.in_([SubscriptionStatus.ACTIVE.value, SubscriptionStatus.TRIAL.value]))
         )
         for subscription, customer in result.all():
+            if subscription.key_sync or subscription.revoked_at:
+                continue
             quota_percent = (subscription.used_gb / subscription.quota_gb * 100) if subscription.quota_gb else 0
             event = None
             if subscription.expires_at <= now:
                 event = "expired"
-            elif subscription.used_gb >= subscription.quota_gb:
+            elif subscription.exhausted:
                 event = "quota_100"
             elif subscription.expires_at <= now + timedelta(days=1):
                 event = "expiry_1d"

@@ -32,7 +32,7 @@ async def apply_hard_limit_suspensions(
             .where(
                 or_(
                     SubscriptionRecord.expires_at <= now,
-                    SubscriptionRecord.used_gb >= SubscriptionRecord.quota_gb,
+                    SubscriptionRecord.exhausted,
                 )
             )
             .order_by(SubscriptionRecord.id.asc())

@@ -23,6 +23,7 @@ function customerInfo(c) {
     <span class="meta">${username}Telegram ${c.telegram_user_id}</span>
     <span class="customer-badges">
       <span class="badge ${c.segment.endsWith('_active') ? 'good' : ''}">${labels[c.segment]}</span>
+      ${c.has_manual ? '<span class="badge">Manual key</span>' : ''}
       ${c.expiring_soon ? '<span class="badge warn">Expires soon</span>' : ''} ${excluded}
     </span>
     <span class="meta">${expiry}</span>`;
@@ -96,7 +97,9 @@ find('#customers-list').onclick = event => {
   const customer = state.customers[event.target.closest('[data-customer]')?.dataset.customer];
   if (!customer) return;
   showStep('Customer details', `<div class="customer-info">${customerInfo(customer)}</div>
-    <button class="action approve" id="individual" ${customer.excluded ? 'disabled' : ''}>Send message</button>`);
+    <button class="action approve" id="individual" ${customer.excluded ? 'disabled' : ''}>Send message</button>
+    <div id="owner-keys"></div>`);
+  loadOwnerKeys(customer);
   find('#individual').onclick = () => compose({customer_id: customer.id}, customer);
 };
 

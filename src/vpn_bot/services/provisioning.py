@@ -27,6 +27,12 @@ class MockProvisioner:
             f"mock-vless://customer-{subscription.customer_id}/{subscription.plan_code}/{node}" for node in nodes
         )
 
+    async def usage(self, remote_client_ids):
+        raise NotImplementedError("No panel traffic in mock mode")
+
+    async def key_clients(self):
+        return {}
+
     async def set_subscription_enabled(self, remote_client_ids: list[str], enabled: bool) -> None:
         return None
 

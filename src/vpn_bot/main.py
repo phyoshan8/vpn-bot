@@ -95,7 +95,8 @@ def main() -> None:
     settings = load_settings(load_env_file=True)
     logging.info("VPN bot version commit=%s cwd=%s update_mode=%s", _revision(), os.getcwd(), settings.update_mode)
     if settings.update_mode == "webhook":
-        web.run_app(_webhook_app(settings), host=settings.listen_host, port=settings.listen_port)
+        # Subscription feed paths contain bearer credentials.
+        web.run_app(_webhook_app(settings), host=settings.listen_host, port=settings.listen_port, access_log=None)
         return
     logging.warning(
         "Polling mode does not serve /admin or /admin-api/. Set VPN_BOT_UPDATE_MODE=webhook "

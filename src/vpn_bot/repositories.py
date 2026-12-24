@@ -283,6 +283,7 @@ class VpnBotRepository:
             select(SubscriptionRecord)
             .join(CustomerRecord, SubscriptionRecord.customer_id == CustomerRecord.id)
             .where(CustomerRecord.telegram_user_id == telegram_user_id)
+            .where(SubscriptionRecord.status.notin_(["pending", "failed"]))
             .order_by(SubscriptionRecord.expires_at.desc(), SubscriptionRecord.id.desc())
         )
         return result.scalars().first()
@@ -293,7 +294,7 @@ class VpnBotRepository:
         status: SubscriptionStatus,
     ) -> SubscriptionRecord | None:
         subscription = await self.get_latest_subscription_for_telegram_user(telegram_user_id)
-        if subscription is None:
+        if subscription is None or subscription.revoked_at or subscription.key_sync:
             return None
 
         subscription.status = status.value

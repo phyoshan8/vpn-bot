@@ -53,7 +53,7 @@ async def approve_order_and_provision(
         remote_ids = []
         if order.operation == "renew":
             existing = await session.get(SubscriptionRecord, order.subscription_id)
-            if not existing or existing.customer_id != order.customer_id:
+            if not existing or existing.customer_id != order.customer_id or existing.revoked_at or existing.key_sync:
                 raise KeyError(order.subscription_id)
             nodes = await VpnBotRepository(session).list_node_access_for_subscription(existing.id)
             remote_ids = [node.remote_client_id for node in nodes if node.remote_client_id]
@@ -108,6 +108,8 @@ async def approve_order_and_provision(
             record.expires_at = max(record.expires_at, now) + timedelta(days=plan.duration_days)
             record.quota_gb = plan.quota_gb
             record.used_gb = 0
+            record.traffic_limit_bytes = None
+            record.upload_bytes = record.download_bytes = record.usage_at = None
             record.cycle += 1
             record.status = "active"
             record.disable_reason = None

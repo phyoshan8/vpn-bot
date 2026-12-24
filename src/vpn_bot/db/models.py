@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column
 
 from vpn_bot.db.base import Base
@@ -87,10 +88,38 @@ class SubscriptionRecord(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     subscription_link: Mapped[str | None] = mapped_column(Text, nullable=True)
     access_token: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True, index=True)
+    source: Mapped[str | None] = mapped_column(String(16))
+    plan_name: Mapped[str | None] = mapped_column(String(120))
+    note: Mapped[str | None] = mapped_column(String(500))
+    created_by_admin: Mapped[int | None] = mapped_column(BigInteger)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime)
+    revoked_by: Mapped[int | None] = mapped_column(BigInteger)
+    last_resent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    traffic_limit_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    upload_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    download_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    last_online: Mapped[datetime | None] = mapped_column(DateTime)
+    usage_at: Mapped[datetime | None] = mapped_column(DateTime)
+    key_sync: Mapped[str | None] = mapped_column(String(32))
+    provision_seed: Mapped[str | None] = mapped_column(String(36))
     cycle: Mapped[int] = mapped_column(Integer, default=1)
     disable_reason: Mapped[str | None] = mapped_column(String(80), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    @hybrid_property
+    def exhausted(self) -> bool:
+        """Prefer exact panel bytes. A zero cap means unlimited."""
+        if self.traffic_limit_bytes is not None and self.upload_bytes is not None and self.download_bytes is not None:
+            return self.traffic_limit_bytes > 0 and self.upload_bytes + self.download_bytes >= self.traffic_limit_bytes
+        return self.quota_gb > 0 and self.used_gb >= self.quota_gb
+
+    @exhausted.inplace.expression
+    @classmethod
+    def _exhausted_sql(cls):
+        limit = func.coalesce(cls.traffic_limit_bytes, cls.quota_gb * 1024**3)
+        used = func.coalesce(cls.upload_bytes + cls.download_bytes, cls.used_gb * 1024**3)
+        return (limit > 0) & (used >= limit)
 
 
 class NodeAccessRecord(Base):
@@ -192,3 +221,18 @@ class MessageReceipt(Base):
     status: Mapped[str] = mapped_column(String(16))
     telegram_message_id: Mapped[int | None] = mapped_column(Integer)
     error_code: Mapped[str | None] = mapped_column(String(32))
+
+
+class KeyAudit(Base):
+    __tablename__ = "key_audit"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    operation_id: Mapped[str] = mapped_column(String(64), unique=True)
+    admin_id: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    action: Mapped[str] = mapped_column(String(16))
+    subscription_id: Mapped[int] = mapped_column(Integer, ForeignKey("subscriptions.id"))
+    customer_id: Mapped[int] = mapped_column(Integer, ForeignKey("customers.id"))
+    outcome: Mapped[str] = mapped_column(String(32))
+    before: Mapped[dict] = mapped_column(JSON)
+    after: Mapped[dict] = mapped_column(JSON)
