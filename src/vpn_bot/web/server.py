@@ -452,7 +452,19 @@ async def approve_order(request: web.Request) -> web.Response:
     except KeyError:
         return _json({"ok": False, "error": "order_not_found"}, 404)
     if order.provisioning_status != "provisioned" or not order.subscription_id:
-        return _json({"ok": False, "error": "provisioning_failed_or_pending", "order": _order_payload(order)}, 409)
+        return _json(
+            {
+                "ok": False,
+                "error": (
+                    "Provisioning did not complete. The order remains retryable; "
+                    "check the VPN panel and tap Retry provisioning."
+                ),
+                "retryable": order.payment_status == "approved"
+                and order.provisioning_status in {"retrying", "not_started"},
+                "order": _order_payload(order),
+            },
+            409,
+        )
     delivered = await _deliver_order(request, order_id)
     async with make_session_factory(settings)() as session:
         repo = VpnBotRepository(session)
