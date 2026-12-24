@@ -8,7 +8,7 @@ test('Mini App sends Telegram authorization and keeps orders if settings fail', 
   const calls = [];
   const elements = {};
   function element() {
-    return {addEventListener(){}, prepend(node){this.notice=node.textContent}};
+    return {set textContent(s){this._text=s; this.innerHTML=String(s).replaceAll('<','&lt;')},get textContent(){return this._text},addEventListener(){}, prepend(node){this.notice=node.textContent}};
   }
   const context = {
     AbortController, setTimeout, clearTimeout,
@@ -22,7 +22,7 @@ test('Mini App sends Telegram authorization and keeps orders if settings fail', 
       if (path.split('?')[0].endsWith('payment-methods')) throw new Error('settings unavailable');
       return {ok:true, status:200, json:async()=>path.includes('/orders')?
         {orders:[
-          {id:13,order_status:'awaiting_payment',payment_status:'pending',actionable:true,plan_label:'Premium',amount_display:'3,000 MMK',status_label:'Awaiting payment'},
+          {id:13,payment_method:'Wave <Pay',order_status:'awaiting_payment',payment_status:'pending',actionable:true,plan_label:'Premium',amount_display:'3,000 MMK',status_label:'Awaiting payment'},
           {id:20,order_status:'rejected',payment_status:'pending',actionable:false,plan_label:'Premium',amount_display:'3,000 MMK',status_label:'Rejected'}
         ]}:{pending_payments:1}};
     }
@@ -30,6 +30,7 @@ test('Mini App sends Telegram authorization and keeps orders if settings fail', 
   await vm.runInNewContext(code,context);
   assert.deepEqual(calls,['tma fixture','tma fixture','tma fixture']);
   assert.match(elements['#pending-preview'].innerHTML,/Order #13/);
+  assert.match(elements['#pending-preview'].innerHTML,/Wave &lt;Pay/);
   assert.doesNotMatch(elements['#pending-preview'].innerHTML,/Order #20/);
   assert.match(elements['#summary'].notice,/settings unavailable/);
 });

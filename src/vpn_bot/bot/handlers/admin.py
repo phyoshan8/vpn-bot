@@ -1,11 +1,12 @@
 from datetime import datetime
+from html import escape
 
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, Message
 
 from vpn_bot.bot.keyboards import admin_menu, dashboard_keyboard
 from vpn_bot.config import Settings, load_settings
-from vpn_bot.db.models import CustomerRecord, OrderRecord, SubscriptionRecord
+from vpn_bot.db.models import CustomerRecord, OrderRecord, PlanRecord, SubscriptionRecord
 from vpn_bot.db.session import make_session_factory
 from vpn_bot.domain.enums import SubscriptionStatus
 from vpn_bot.domain.order_lifecycle import order_view, plan_details
@@ -25,16 +26,22 @@ def _is_admin_message(message: Message, settings: Settings) -> bool:
     return message.from_user.id in settings.admin_ids
 
 
-def _format_pending_payment_orders(orders: list[OrderRecord]) -> str:
+def _format_pending_payment_orders(
+    orders: list[OrderRecord], methods: dict[int, str] | None = None, plans: dict[str, PlanRecord] | None = None
+) -> str:
     if not orders:
         return "No pending payments right now."
 
     lines = ["Pending payment review:"]
     for order in orders:
-        plan_label, amount_minor, currency = plan_details(order.plan_code)
-        amount = f"{amount_minor:,} {currency}"
+        plan_label, amount_minor, currency = plan_details(order.plan_code, plans)
+        amount = f"{amount_minor:,} {escape(currency)}"
         view = order_view(order)
-        lines.append(f"- #{order.id}: customer {order.customer_id}, {plan_label} — {amount} ({view.label})")
+        method = methods.get(order.payment_method_id) if methods and order.payment_method_id else None
+        suffix = f" · {escape(method)}" if method else ""
+        lines.append(
+            f"- #{order.id}: customer {order.customer_id}, {escape(plan_label)} — {amount} ({view.label}){suffix}"
+        )
     lines.append("\nReply with: Approve Order <id> or Reject Order <id>")
     return "\n".join(lines)
 
@@ -156,9 +163,10 @@ async def handle_pending_payments(message: Message) -> None:
     async with session_factory() as session:
         repo = VpnBotRepository(session)
         orders = await repo.list_pending_payment_orders()
+        methods, plans = await repo.review_catalog()
 
-    for start in range(0, max(len(orders), 1), 20):
-        await message.answer(_format_pending_payment_orders(orders[start : start + 20]))
+    for start in range(0, max(len(orders), 1), 8):
+        await message.answer(_format_pending_payment_orders(orders[start : start + 8], methods, plans))
 
 
 @router.message(lambda m: _order_id_for_approval_text(m.text) is not None)

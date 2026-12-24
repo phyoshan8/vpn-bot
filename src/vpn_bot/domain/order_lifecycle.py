@@ -14,7 +14,7 @@ from typing import Any
 
 from sqlalchemy import and_, or_
 
-from vpn_bot.db.models import OrderRecord
+from vpn_bot.db.models import OrderRecord, PlanRecord
 from vpn_bot.services.plans import find_plan
 
 
@@ -135,6 +135,30 @@ def pending_states(order: Any) -> bool:
     return lifecycle(order) in {OrderLifecycle.AWAITING_PAYMENT, OrderLifecycle.PAYMENT_REVIEW}
 
 
+def customer_pending(order: OrderRecord) -> bool:
+    """Only unclaimed manual payments can be cancelled, including pending review."""
+    return (
+        pending_states(order)
+        and order.operation in {"new", "renew"}
+        and order.order_status in {"pending_payment", "awaiting_payment", "payment_review"}
+        and order.payment_status in {"pending", "awaiting_payment", "under_review"}
+        and order.provisioning_status == "not_started"
+        and order.delivery_status == "pending"
+        and not order.approved_at
+        and not order.approval_started_at
+    )
+
+
+def payable(order: OrderRecord) -> bool:
+    """A proof freezes the selected method even on inconsistent legacy rows."""
+    return (
+        customer_pending(order)
+        and order.order_status != "payment_review"
+        and order.payment_status != "under_review"
+        and order.payment_screenshot_file_id is None
+    )
+
+
 def pending_filter():
     # SQL mirror of the only actionable lifecycle states. Terminal/failed rows
     # are excluded explicitly so malformed legacy combinations cannot leak in.
@@ -149,8 +173,13 @@ def pending_filter():
     )
 
 
-def plan_details(code: str) -> tuple[str, int, str]:
+def plan_details(code: str, plans: dict[str, PlanRecord] | None = None) -> tuple[str, int, str]:
+    """Review the current catalog price, falling back for legacy orders."""
     try:
+        if plans:
+            configured = plans.get(code) or plans.get(find_plan(code).code)
+            if configured:
+                return configured.name_en, configured.price_minor, configured.currency
         plan = find_plan(code)
         return plan.name, plan.price_minor, plan.currency
     except KeyError:

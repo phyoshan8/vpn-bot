@@ -3,7 +3,7 @@ from __future__ import annotations
 import secrets
 from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,7 +20,7 @@ from vpn_bot.db.models import (
 )
 from vpn_bot.domain.enums import OrderStatus, PaymentStatus, ProvisioningStatus, SubscriptionStatus
 from vpn_bot.domain.models import Subscription
-from vpn_bot.domain.order_lifecycle import pending_filter
+from vpn_bot.domain.order_lifecycle import payable, pending_filter
 from vpn_bot.services.payments import available
 
 
@@ -73,6 +73,12 @@ class VpnBotRepository:
         return await self.session.get(CustomerRecord, customer_id)
 
     async def create_order(self, customer_id: int, plan_code: str, notes: str | None = None) -> OrderRecord:
+        order = self.add_pending_order(customer_id, plan_code, notes)
+        await self.session.commit()
+        await self.session.refresh(order)
+        return order
+
+    def add_pending_order(self, customer_id: int, plan_code: str, notes: str | None = None) -> OrderRecord:
         order = OrderRecord(
             customer_id=customer_id,
             plan_code=plan_code,
@@ -82,8 +88,6 @@ class VpnBotRepository:
             notes=notes,
         )
         self.session.add(order)
-        await self.session.commit()
-        await self.session.refresh(order)
         return order
 
     async def set_customer_locale(self, telegram_user_id: int, locale: str) -> CustomerRecord | None:
@@ -115,23 +119,33 @@ class VpnBotRepository:
         result = await self.session.execute(statement.order_by(PaymentMethodRecord.sort_order, PaymentMethodRecord.id))
         return [m for m in result.scalars() if include_disabled or available(m)]
 
-    async def attach_payment_proof(
-        self, order_id: int, file_id: str, payment_method_id: int | None = None
-    ) -> OrderRecord:
-        order = await self.get_order(order_id)
-        if order is None:
-            raise KeyError(order_id)
-
-        changed = await self.session.execute(
-            update(OrderRecord)
-            .where(OrderRecord.id == order_id, pending_filter(), OrderRecord.payment_method_id == payment_method_id)
-            .values(payment_screenshot_file_id=file_id, payment_status="under_review", order_status="payment_review")
+    async def latest_checkout(self, customer_id: int) -> OrderRecord | None:
+        """Serialize checkout and proof decisions per customer inside db.session.write."""
+        await self.session.get(CustomerRecord, customer_id, with_for_update=True)
+        return await self.session.scalar(
+            select(OrderRecord)
+            .where(OrderRecord.customer_id == customer_id)
+            .order_by(OrderRecord.id.desc())
+            .limit(1)
+            .with_for_update()
         )
-        if not changed.rowcount:
-            raise KeyError(order_id)
-        await self.session.commit()
-        await self.session.refresh(order)
-        return order
+
+    async def attach_payment_proof(self, customer_id: int, file_id: str) -> tuple[OrderRecord, str] | None:
+        order = await self.latest_checkout(customer_id)
+        if not order or not payable(order) or not order.payment_method_id:
+            return None
+        method = await self.session.get(PaymentMethodRecord, order.payment_method_id)
+        if not available(method):
+            return None
+        order.payment_screenshot_file_id = file_id
+        order.payment_status = "under_review"
+        order.order_status = "payment_review"
+        return order, method.display_name
+
+    async def review_catalog(self) -> tuple[dict[int, str], dict[str, PlanRecord]]:
+        rows = await self.session.execute(select(PaymentMethodRecord.id, PaymentMethodRecord.display_name))
+        plans = await self.session.scalars(select(PlanRecord))
+        return dict(rows.all()), {plan.code: plan for plan in plans}
 
     async def list_pending_payment_orders(self) -> list[OrderRecord]:
         result = await self.session.execute(
