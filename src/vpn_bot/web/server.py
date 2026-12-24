@@ -174,7 +174,9 @@ async def orders(request: web.Request) -> web.Response:
                             "id": customers[order.customer_id].id,
                             "username": customers[order.customer_id].username,
                             "telegram_user_id": customers[order.customer_id].telegram_user_id,
-                        } if order.customer_id in customers else None,
+                        }
+                        if order.customer_id in customers
+                        else None,
                     }
                     for order, subscription in rows
                 ],
@@ -406,8 +408,11 @@ async def payment_screenshot(request: web.Request) -> web.StreamResponse:
     if len(body) > 5 * 1024 * 1024:
         raise web.HTTPRequestEntityTooLarge(max_size=5 * 1024 * 1024, actual_size=len(body))
     signatures = (
-        (b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG\r\n\x1a\n", "image/png"),
-        (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"), (b"RIFF", "image/webp"),
+        (b"\xff\xd8\xff", "image/jpeg"),
+        (b"\x89PNG\r\n\x1a\n", "image/png"),
+        (b"GIF87a", "image/gif"),
+        (b"GIF89a", "image/gif"),
+        (b"RIFF", "image/webp"),
     )
     content_type = next((kind for signature, kind in signatures if body.startswith(signature)), None)
     if content_type is None or (content_type == "image/webp" and body[8:12] != b"WEBP"):
@@ -416,7 +421,8 @@ async def payment_screenshot(request: web.Request) -> web.StreamResponse:
         body=body,
         content_type=content_type,
         headers={
-            "Cache-Control": "private, no-store", "Content-Disposition": "inline",
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": "inline",
             "X-Content-Type-Options": "nosniff",
         },
     )
