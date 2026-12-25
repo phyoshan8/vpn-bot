@@ -84,6 +84,29 @@ async def test_stale_method_and_no_methods(store):
     assert "[admin to set]" not in str(q.message.answer.await_args_list)
 
 
+async def test_packages_to_payment_uses_public_base_url_for_miniapp(store, monkeypatch):
+    """The Packages menu is text-only; the payment keyboard gets the Mini App."""
+    monkeypatch.setenv("VPN_BOT_PUBLIC_BASE_URL", "https://admin-api.example.test/")
+    monkeypatch.setenv("VPN_BOT_SUBSCRIPTION_BASE_URL", "https://vpn.example.test/")
+    async with store() as session:
+        session.add(
+            PaymentMethodRecord(
+                code="kbzpay", display_name="KBZPay", account_name="Store",
+                account_number="000TEST", enabled=True,
+            )
+        )
+        await session.commit()
+
+    query = event("plan:30d_50gb")
+    await handle_plan_choice(query)
+
+    markup = query.message.edit_text.await_args.kwargs["reply_markup"]
+    miniapp = markup.inline_keyboard[0][0]
+    assert miniapp.web_app is not None
+    assert miniapp.web_app.url == "https://admin-api.example.test/payment-miniapp/1"
+    assert all(button.callback_data != "plan:30d_50gb" for row in markup.inline_keyboard for button in row)
+
+
 @pytest.mark.parametrize("locale", ["my", "en"])
 def test_my_orders_buttons(locale):
     assert any(is_history(button.text) for row in main_menu(locale).keyboard for button in row)
