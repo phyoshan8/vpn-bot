@@ -16,10 +16,21 @@ from vpn_bot.bot.handlers.customer import (
     handle_plan_choice,
     router,
 )
+from vpn_bot.bot.keyboards import payment_method_button_label
 from vpn_bot.db.models import OrderRecord, PaymentMethodRecord
 from vpn_bot.repositories import VpnBotRepository
 
 NAMES = ("KBZPay", "Wave Money", "AYA Pay")
+
+
+@pytest.mark.parametrize(
+    ("code", "name", "expected"),
+    [("kbzpay", "KBZPay", "🔵 KBZPay"), ("wave", "Wave Money", "🟣 Wave Money"), ("aya_pay", "AYA Pay", "🟠 AYA Pay")],
+)
+def test_payment_method_button_label_uses_native_markers_without_replacing_configured_name(code, name, expected):
+    assert payment_method_button_label(SimpleNamespace(code=code, display_name=name)) == expected
+    configured = SimpleNamespace(code="bank", display_name="Configured Bank")
+    assert payment_method_button_label(configured) == "Configured Bank"
 
 
 def event(data="", uid=7):
@@ -93,7 +104,7 @@ async def test_checkout_inline_methods(store, methods, index, locale):
     assert first == second
     (order,) = await orders(store)
     choices = [row[0] for row in first[:-1] if len(row) == 1]
-    assert [b.text for b in choices] == list(NAMES)
+    assert [b.text for b in choices] == [payment_method_button_label(method) for method in methods[:3]]
     assert [b.callback_data for b in choices] == [f"payment:{order.id}:{m.id}" for m in methods[:3]]
     method = methods[index]
     message = await tap(choices[index].callback_data)
