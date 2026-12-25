@@ -54,6 +54,38 @@ async def test_concurrent_approval_delivery_and_renewal(store):
         assert (await s.get(SubscriptionRecord, sub.id)).cycle == 2
 
 
+async def test_delivery_rehosts_stored_link_and_resend_is_idempotent(store, monkeypatch):
+    monkeypatch.setenv("VPN_BOT_SUBSCRIPTION_BASE_URL", "https://vpn.test")
+    oid = await purchase(store)
+    await approve(store, oid)
+    async with store() as s:
+        order = await s.get(OrderRecord, oid)
+        sub = await s.get(SubscriptionRecord, order.subscription_id)
+        token = sub.access_token
+        sub.subscription_link = f"https://admin.test/sub/{token}"
+        await s.commit()
+    bot = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=1)))
+    assert await deliver(store, bot, oid)
+    assert await deliver(store, bot, oid, resend=True)
+    assert bot.send_message.await_args_list[0].args[1].endswith(f"/sub/{token}</code>")
+    assert bot.send_message.await_args_list[1].args[1].endswith(f"/sub/{token}</code>")
+    assert all("https://vpn.test/sub/" in call.args[1] for call in bot.send_message.await_args_list)
+
+
+async def test_trial_delivery_uses_configured_vpn_host(store, monkeypatch):
+    monkeypatch.setenv("VPN_BOT_SUBSCRIPTION_BASE_URL", "https://vpn.test")
+    oid = await reserve(store)
+    await approve(store, oid)
+    async with store() as s:
+        order = await s.get(OrderRecord, oid)
+        sub = await s.get(SubscriptionRecord, order.subscription_id)
+        sub.subscription_link = f"https://admin.test/sub/{sub.access_token}"
+        await s.commit()
+    bot = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(message_id=2)))
+    assert await deliver(store, bot, oid)
+    assert "https://vpn.test/sub/" in bot.send_message.await_args.args[1]
+
+
 @pytest.mark.parametrize("release", [True, False])
 async def test_real_sqlite_lock(store, release):
     oid = await purchase(store)

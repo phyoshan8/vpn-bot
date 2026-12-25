@@ -47,7 +47,13 @@ def yangon(dt):
 
 def access_link(sub):
     if sub and sub.status in {"trial", "active"} and not expired(sub) and not getattr(sub, "exhausted", False):
-        return sub.subscription_link
+        from vpn_bot.config import canonical_subscription_link, load_settings
+        link = canonical_subscription_link(
+            sub.subscription_link, load_settings().subscription_base_url, getattr(sub, "access_token", None)
+        )
+        if link != sub.subscription_link:
+            sub.subscription_link = link
+        return link
     return None
 
 

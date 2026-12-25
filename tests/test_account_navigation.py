@@ -55,7 +55,8 @@ async def seed(store, status="active", days=2, code="premium_30d_50gb", payment=
             expires_at=datetime.utcnow() + timedelta(days=days),
             quota_gb=50,
             duration_days=30,
-            subscription_link="https://test.invalid/sub/fixture",
+        access_token="fixture",
+        subscription_link="https://admin.test/sub/fixture",
         )
         s.add(sub)
         await s.flush()
@@ -75,14 +76,15 @@ async def seed(store, status="active", days=2, code="premium_30d_50gb", payment=
 
 
 @pytest.mark.parametrize("data", ["account", "my_account", "menu:account", "account:view"])
-async def test_inline_account(store, telegram, data):
+async def test_inline_account(store, telegram, data, monkeypatch):
+    monkeypatch.setenv("VPN_BOT_SUBSCRIPTION_BASE_URL", "https://vpn.test")
     await seed(store)
     await router.callback_query.trigger(telegram.callback(data), bot=telegram.bot)
     telegram.ack.assert_awaited_once()
     text = telegram.sent.await_args.args[0]
     assert "Premium · 30 days · 50 GB" in text and "left" in text and "premium_" not in text
     rows = telegram.sent.await_args.kwargs["reply_markup"].inline_keyboard
-    assert rows[0][0].copy_text.text == "https://test.invalid/sub/fixture"
+    assert rows[0][0].copy_text.text == "https://vpn.test/sub/fixture"
     assert {"menu:renew", "menu:plans", "my_orders", "menu:support", "menu:back"} <= {
         b.callback_data for r in rows for b in r
     }

@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from sqlalchemy import func, select
 
+from vpn_bot.config import canonical_subscription_link
 from vpn_bot.db.models import CustomerRecord, KeyAudit, MessageExclusion, NodeAccessRecord, PlanRecord
 from vpn_bot.db.models import SubscriptionRecord as Sub
 from vpn_bot.db.session import make_session_factory, write
@@ -401,6 +402,13 @@ class KeyService:
                         async with self.factory() as session:
                             owner = await session.get(CustomerRecord, draft.owner)
                             current = await session.get(Sub, sub.id)
+                            link = canonical_subscription_link(
+                                current.subscription_link,
+                                self.settings.subscription_base_url,
+                                current.access_token,
+                            )
+                            if link != current.subscription_link:
+                                current.subscription_link = link
                             require(
                                 owner
                                 and current
@@ -408,11 +416,11 @@ class KeyService:
                                 and current.customer_id == owner.id
                                 and current.expires_at > datetime.utcnow()
                                 and current.status in ("active", "trial")
-                                and current.subscription_link == sub.subscription_link
+                                and current.subscription_link == link
                                 and not current.revoked_at
                                 and not await session.get(MessageExclusion, draft.owner)
                             )
-                        status, _, _ = await self.messenger.send_text(draft.telegram_id, sub.subscription_link)
+                        status, _, _ = await self.messenger.send_text(draft.telegram_id, link)
                     if status != "delivered":
                         outcome = status
                     else:
