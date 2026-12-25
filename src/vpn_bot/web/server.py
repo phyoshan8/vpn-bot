@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import secrets
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -47,6 +48,9 @@ MESSENGER_KEY = web.AppKey("messenger", Messenger)
 BOT_KEY = web.AppKey("bot", Bot)
 DISPATCHER_KEY = web.AppKey("dispatcher", Dispatcher)
 WEB_ROOT = Path(__file__).with_name("static")
+VPN_SUBSCRIPTION_HOST = "vpn.pyaephyoshan.it.com"
+ADMIN_HOST = "admin-api.pyaephyoshan.it.com"
+_SUB_REQUESTS: dict[str, list[float]] = {}
 
 
 def _json(payload: dict | list, status: int = 200) -> web.Response:
@@ -73,6 +77,22 @@ async def admin_auth_middleware(request: web.Request, handler):
 
 @web.middleware
 async def security_headers_middleware(request: web.Request, handler):
+    host = request.host.split(":", 1)[0].lower()
+    if host in {VPN_SUBSCRIPTION_HOST, ADMIN_HOST}:
+        if host == VPN_SUBSCRIPTION_HOST and not request.path.startswith("/sub/"):
+            raise web.HTTPNotFound()
+        if host == ADMIN_HOST and request.path.startswith("/sub/"):
+            raise web.HTTPPermanentRedirect(
+                f"https://{VPN_SUBSCRIPTION_HOST}{request.path}"
+                + (f"?{request.query_string}" if request.query_string else "")
+            )
+    if host == VPN_SUBSCRIPTION_HOST and request.path.startswith("/sub/"):
+        now = time.monotonic()
+        bucket = [stamp for stamp in _SUB_REQUESTS.get(request.remote or "unknown", []) if now - stamp < 60]
+        if len(bucket) >= 30:
+            raise web.HTTPTooManyRequests(headers={"Retry-After": "60"})
+        bucket.append(now)
+        _SUB_REQUESTS[request.remote or "unknown"] = bucket
     response = await handler(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
