@@ -93,7 +93,10 @@ async def security_headers_middleware(request: web.Request, handler):
             raise web.HTTPTooManyRequests(headers={"Retry-After": "60"})
         bucket.append(now)
         _SUB_REQUESTS[request.remote or "unknown"] = bucket
-    response = await handler(request)
+    try:
+        response = await handler(request)
+    except web.HTTPException as exc:
+        response = exc
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
