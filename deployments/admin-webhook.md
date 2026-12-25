@@ -8,6 +8,7 @@ Use the following settings in the service's private environment file (the exampl
 VPN_BOT_ENV=production
 VPN_BOT_UPDATE_MODE=webhook
 VPN_BOT_PUBLIC_BASE_URL=https://admin-api.pyaephyoshan.it.com
+VPN_BOT_SUBSCRIPTION_BASE_URL=https://vpn.pyaephyoshan.it.com
 VPN_BOT_LISTEN_HOST=127.0.0.1
 VPN_BOT_LISTEN_PORT=8787
 ```

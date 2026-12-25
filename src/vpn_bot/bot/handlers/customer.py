@@ -306,7 +306,7 @@ async def handle_plan_choice(query: CallbackQuery) -> None:
                 build_provisioner(settings),
                 datetime.utcnow(),
                 settings.default_node_codes,
-                settings.public_base_url,
+                settings.subscription_base_url,
             )
             if approved.provisioning_status == "provisioned" and await deliver(session_factory, query.bot, order_id):
                 return

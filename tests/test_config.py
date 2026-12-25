@@ -28,3 +28,11 @@ def test_public_host_parse_from_env(monkeypatch):
     settings = load_settings()
 
     assert settings.public_host == "198.51.100.10"
+
+
+def test_subscription_base_url_is_separate_from_admin_origin(monkeypatch):
+    monkeypatch.setenv("VPN_BOT_PUBLIC_BASE_URL", "https://admin-api.example.test")
+    monkeypatch.setenv("VPN_BOT_SUBSCRIPTION_BASE_URL", "https://vpn.example.test")
+    settings = load_settings()
+    assert settings.public_base_url == "https://admin-api.example.test"
+    assert settings.subscription_base_url == "https://vpn.example.test"

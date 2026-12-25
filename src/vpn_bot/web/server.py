@@ -71,6 +71,16 @@ async def admin_auth_middleware(request: web.Request, handler):
         return _json({"ok": False, "error": "database_temporarily_unavailable"}, 503)
 
 
+@web.middleware
+async def security_headers_middleware(request: web.Request, handler):
+    response = await handler(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
+
+
 async def webhook(request: web.Request) -> web.Response:
     settings: Settings = request.app[SETTINGS_KEY]
     if not settings.webhook_secret or request.headers.get("X-Telegram-Bot-Api-Secret-Token") != settings.webhook_secret:
@@ -447,7 +457,7 @@ async def approve_order(request: web.Request) -> web.Response:
             build_provisioner(settings),
             datetime.utcnow(),
             settings.default_node_codes,
-            settings.public_base_url,
+            settings.subscription_base_url,
         )
     except KeyError:
         return _json({"ok": False, "error": "order_not_found"}, 404)
@@ -530,7 +540,11 @@ async def subscription_feed(request: web.Request) -> web.Response:
         )
         configs = [row.config_uri for row in result.scalars().all() if row.config_uri]
     encoded = base64.b64encode("\n".join(configs).encode()).decode()
-    return web.Response(text=encoded, content_type="text/plain", headers={"Cache-Control": "no-store"})
+    return web.Response(
+        text=encoded,
+        content_type="text/plain",
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache"},
+    )
 
 
 async def admin_index(request: web.Request) -> web.FileResponse:
@@ -563,7 +577,9 @@ async def admin_static_asset(request: web.Request) -> web.Response:
 
 
 def create_web_app(settings: Settings, bot: Bot, dispatcher: Dispatcher) -> web.Application:
-    app = web.Application(middlewares=[admin_auth_middleware], client_max_size=2 * 1024 * 1024)
+    app = web.Application(
+        middlewares=[security_headers_middleware, admin_auth_middleware], client_max_size=2 * 1024 * 1024
+    )
     app[SETTINGS_KEY] = settings
     app[BOT_KEY] = bot
     app[DISPATCHER_KEY] = dispatcher

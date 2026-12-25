@@ -41,6 +41,7 @@ class Settings:
     listen_host: str = "127.0.0.1"
     listen_port: int = 8787
     public_base_url: str = "http://127.0.0.1:8787"
+    subscription_base_url: str = ""
     webhook_secret: str = ""
     admin_dev_token: str = ""
     support_url: str = "https://t.me/example_support"
@@ -78,6 +79,7 @@ def load_settings(*, load_env_file: bool = False) -> Settings:
         listen_host=os.getenv("VPN_BOT_LISTEN_HOST", "127.0.0.1").strip() or "127.0.0.1",
         listen_port=int(os.getenv("VPN_BOT_LISTEN_PORT", "8787")),
         public_base_url=os.getenv("VPN_BOT_PUBLIC_BASE_URL", "http://127.0.0.1:8787").strip().rstrip("/"),
+        subscription_base_url=os.getenv("VPN_BOT_SUBSCRIPTION_BASE_URL", "").strip().rstrip("/"),
         webhook_secret=os.getenv("VPN_BOT_WEBHOOK_SECRET", "").strip(),
         admin_dev_token=os.getenv("VPN_BOT_ADMIN_DEV_TOKEN", "").strip(),
         support_url=os.getenv("VPN_BOT_SUPPORT_URL", "https://t.me/example_support").strip(),
