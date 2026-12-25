@@ -9,6 +9,8 @@
 - My Orders with customer-scoped pages, English and Myanmar menus, and retry feedback
 - One trial per Telegram account after Telegram accepts the key. Configured admins are exempt.
 - Inline payment method selection, native Telegram account-number copy, change, resume and cancel.
+- Payment buttons use conservative native Unicode colour markers for KBZPay, Wave and AYA Pay; configured
+  display names and callback data remain authoritative. No unlicensed logo artwork is bundled.
 - Admin-only HTTPS Mini App button and independent overview requests
 - Manual payment screenshot submission and admin approve/reject
 - Idempotent order approval and delivery retry/resend state

@@ -70,11 +70,39 @@ def plans_keyboard(plans: list[object], locale: str) -> InlineKeyboardMarkup:
 def payment_methods_keyboard(order_id: int, methods: list[object]) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text=method.display_name, callback_data=f"payment:{order_id}:{method.id}")]
+            [
+                InlineKeyboardButton(
+                    text=payment_method_button_label(method), callback_data=f"payment:{order_id}:{method.id}"
+                )
+            ]
             for method in methods
             if available(method)
         ]
     )
+
+
+# Telegram inline buttons are text-only. These neutral Unicode markers provide
+# quick visual differentiation without pretending to be official brand artwork.
+# Keep the configured display name as the source of truth and leave unknown
+# methods untouched. Official logo assets can be added later if supplied and
+# licensed by the operator; callbacks deliberately remain unchanged.
+PAYMENT_METHOD_MARKERS = {
+    "kbz": "🔵",
+    "kbzpay": "🔵",
+    "wave": "🟣",
+    "wavemoney": "🟣",
+    "aya": "🟠",
+    "ayapay": "🟠",
+}
+
+
+def payment_method_button_label(method: object) -> str:
+    display_name = str(getattr(method, "display_name", "")).strip()
+    code = str(getattr(method, "code", "")).casefold().replace("_", "").replace("-", "").replace(" ", "")
+    marker = PAYMENT_METHOD_MARKERS.get(code)
+    if not marker or display_name.startswith(marker):
+        return display_name
+    return f"{marker} {display_name}"
 
 
 def support_keyboard(locale: str, support_url: str) -> InlineKeyboardMarkup:
