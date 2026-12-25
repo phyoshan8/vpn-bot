@@ -80,13 +80,18 @@ async def segment(store, expected):
         assert 1 in [c["id"] for c in customers]
 
 
-async def test_create_idempotency_and_lifecycle(api, store):
+async def test_create_idempotency_and_lifecycle(api, store, monkeypatch):
+    monkeypatch.setenv("VPN_BOT_SUBSCRIPTION_BASE_URL", "https://vpn.test")
+    api.settings.subscription_base_url = "https://vpn.test"
     draft = await api("preview", CREATE)
     assert draft["changes"]["plan_name"] and draft["customer"]["id"] == 1
     payload = dict(confirmation=draft["confirmation"], confirmed=True)
     first, second = await asyncio.gather(api("confirm", payload), api("confirm", payload))
     assert first["id"] == second["id"] and (await api("confirm", payload))["outcome"] == "complete"
     key_id = first["id"]
+    async with store() as session:
+        first_link = (await session.get(Sub, key_id)).subscription_link
+    assert first_link.startswith("https://vpn.test/sub/")
     async with store() as session:
         sub = (await session.scalars(select(Sub))).one()
         assert sub.source == "manual" and sub.created_by_admin == 42 and sub.status == "active"
@@ -114,6 +119,8 @@ async def test_create_idempotency_and_lifecycle(api, store):
         assert [a.action for a in audits] == ["create", "renew", "edit", "revoke", "renew"]
         assert audits[1].after["quota_gb"] == 53 and audits[1].before["quota_gb"] == 50
         assert all(a.outcome == "complete" and a.admin_id == 42 for a in audits)
+    await submit(api, cmd("resend", key_id))
+    assert api.bot.send_message.await_args.args[1] == first_link
 
 
 async def test_orphan_adoption_preserves_identity_and_owner(api, store, caplog):

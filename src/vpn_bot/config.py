@@ -105,3 +105,14 @@ def public_origin(value: str) -> str | None:
     except ValueError:
         return None
     return f"https://{url.netloc}"
+
+
+def canonical_subscription_link(link: str | None, subscription_base_url: str, access_token: str | None) -> str | None:
+    """Use the configured public host while preserving the existing token."""
+    if not link or not subscription_base_url or not access_token:
+        return link
+    from urllib.parse import urlsplit
+    parsed = urlsplit(link)
+    if parsed.scheme not in {"http", "https"} or parsed.path.rstrip("/") != f"/sub/{access_token}":
+        return link
+    return f"{subscription_base_url.rstrip('/')}/sub/{access_token}"

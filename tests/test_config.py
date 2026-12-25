@@ -1,4 +1,16 @@
-from vpn_bot.config import load_settings
+from vpn_bot.config import canonical_subscription_link, load_settings
+
+
+def test_canonical_subscription_link_rehosts_only_matching_http_sub_link():
+    assert canonical_subscription_link(
+        "https://admin.example.test/sub/keep-me", "https://vpn.example.test", "keep-me"
+    ) == "https://vpn.example.test/sub/keep-me"
+    assert canonical_subscription_link(
+        "vless://node/sub/keep-me", "https://vpn.example.test", "keep-me"
+    ) == "vless://node/sub/keep-me"
+    assert canonical_subscription_link(
+        "https://admin.example.test/sub/other", "https://vpn.example.test", "keep-me"
+    ) == "https://admin.example.test/sub/other"
 
 
 def test_default_settings_parse_without_env(monkeypatch):

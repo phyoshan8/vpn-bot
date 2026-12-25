@@ -9,6 +9,7 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from vpn_bot.bot.display import plan_name
+from vpn_bot.config import canonical_subscription_link, load_settings
 from vpn_bot.db.models import CustomerRecord, OrderRecord, OrderWork, SubscriptionRecord
 from vpn_bot.db.session import write
 
@@ -100,13 +101,18 @@ async def deliver(factory, bot, order_id, *, resend=False):
             or sub.expires_at <= datetime.utcnow()
         ):
             return False
+        link = canonical_subscription_link(
+            sub.subscription_link, load_settings().subscription_base_url, sub.access_token
+        )
+        if link != sub.subscription_link:
+            sub.subscription_link = link
         lease = acquire(work)
         if not lease:
             return False
         title = "VPN အသုံးပြုနိုင်ပါပြီ" if customer.locale == "my" else "VPN package activated"
         text = (
             f"✅ <b>{title}</b>\n📦 {plan_name(sub.plan_code, customer.locale, sub)}\n📊 {sub.quota_gb} GB\n"
-            f"⏳ {sub.expires_at:%Y-%m-%d}\n<code>{escape(sub.subscription_link)}</code>"
+            f"⏳ {sub.expires_at:%Y-%m-%d}\n<code>{escape(link)}</code>"
         )
         return lease, customer.telegram_user_id, text
 
