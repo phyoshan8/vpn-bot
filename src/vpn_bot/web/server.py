@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import secrets
 import time
+import urllib.parse
 from datetime import datetime
 from pathlib import Path
 
@@ -51,10 +53,42 @@ WEB_ROOT = Path(__file__).with_name("static")
 VPN_SUBSCRIPTION_HOST = "vpn.pyaephyoshan.it.com"
 ADMIN_HOST = "admin-api.pyaephyoshan.it.com"
 _SUB_REQUESTS: dict[str, list[float]] = {}
+_MINIAPP_REQUESTS: dict[str, list[float]] = {}
 
 
 def _json(payload: dict | list, status: int = 200) -> web.Response:
     return web.json_response(payload, status=status)
+
+
+def _telegram_init_data(init_data: str, token: str, now: int | None = None) -> dict | None:
+    """Verify Telegram WebApp initData; never trust user/order fields from the client."""
+    if not init_data or not token:
+        return None
+    values = dict(urllib.parse.parse_qsl(init_data, keep_blank_values=True))
+    received = values.pop("hash", "")
+    auth_date = values.get("auth_date", "")
+    if not received or not auth_date or not auth_date.isdigit():
+        return None
+    now = int(time.time()) if now is None else now
+    if now - int(auth_date) > 300 or int(auth_date) > now + 30:
+        return None
+    secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+    check = "\n".join(f"{key}={values[key]}" for key in sorted(values))
+    expected = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, received):
+        return None
+    try:
+        user = json.loads(values.get("user", "{}"))
+        user_id = int(user["id"])
+    except (ValueError, KeyError, TypeError, json.JSONDecodeError):
+        return None
+    return {"user_id": user_id, "query_id": values.get("query_id", "")}
+
+
+def _no_store(response: web.Response) -> web.Response:
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    return response
 
 
 @web.middleware
@@ -570,6 +604,80 @@ async def subscription_feed(request: web.Request) -> web.Response:
     )
 
 
+async def payment_miniapp(request: web.Request) -> web.Response:
+    order_id = request.match_info["order_id"]
+    html = (WEB_ROOT / "payment.html").read_text(encoding="utf-8").replace("__ORDER_ID__", order_id)
+    return _no_store(web.Response(text=html, content_type="text/html", charset="utf-8"))
+
+
+async def payment_miniapp_asset(request: web.Request) -> web.Response:
+    asset = request.match_info["asset"]
+    if asset not in {"kbz.png", "wave.png", "aya.png"}:
+        raise web.HTTPNotFound()
+    return _no_store(web.FileResponse(WEB_ROOT / "payment-logos" / asset))
+
+
+async def payment_miniapp_methods(request: web.Request) -> web.Response:
+    settings: Settings = request.app[SETTINGS_KEY]
+    verified = _telegram_init_data(request.headers.get("X-Telegram-Init-Data", ""), settings.telegram_token)
+    if not verified:
+        return _json({"ok": False, "error": "invalid_init_data"}, 401)
+    async with make_session_factory(settings)() as session:
+        customer = await session.scalar(
+            select(CustomerRecord).where(CustomerRecord.telegram_user_id == verified["user_id"])
+        )
+        order = await session.get(OrderRecord, int(request.match_info["order_id"]))
+        if not customer or not order or order.customer_id != customer.id:
+            return _json({"ok": False, "error": "order_unavailable"}, 404)
+        methods = await VpnBotRepository(session).list_payment_methods()
+        def logo(code: str) -> str | None:
+            normalized = code.casefold().replace("_", "").replace("-", "").replace(" ", "")
+            family = {"kbz": "kbz", "kbzpay": "kbz", "wave": "wave", "wavemoney": "wave",
+                      "aya": "aya", "ayapay": "aya"}.get(normalized)
+            return f"/miniapp/payment/assets/{family}.png" if family else None
+        return _no_store(_json({"ok": True, "methods": [{"id": m.id, "code": m.code,
+            "display_name": m.display_name, "logo": logo(m.code)} for m in methods]}))
+
+
+async def payment_miniapp_select(request: web.Request) -> web.Response:
+    settings: Settings = request.app[SETTINGS_KEY]
+    verified = _telegram_init_data(request.headers.get("X-Telegram-Init-Data", ""), settings.telegram_token)
+    if not verified:
+        return _json({"ok": False, "error": "invalid_init_data"}, 401)
+    key = f"{request.remote}:{verified['user_id']}"
+    now = time.monotonic()
+    bucket = [stamp for stamp in _MINIAPP_REQUESTS.get(key, []) if now - stamp < 60]
+    if len(bucket) >= 10:
+        return _json({"ok": False, "error": "rate_limited"}, 429)
+    bucket.append(now)
+    _MINIAPP_REQUESTS[key] = bucket
+    try:
+        body = await request.json()
+        method_id = int(body.get("method_id"))
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return _json({"ok": False, "error": "invalid_method"}, 400)
+    async with make_session_factory(settings)() as session:
+        customer = await session.scalar(
+            select(CustomerRecord).where(CustomerRecord.telegram_user_id == verified["user_id"])
+        )
+        order = await session.get(OrderRecord, int(request.match_info["order_id"]))
+        method = await session.get(PaymentMethodRecord, method_id)
+        if (
+            not customer
+            or not order
+            or order.customer_id != customer.id
+            or not method
+            or not configured(method)
+            or not method.enabled
+        ):
+            return _json({"ok": False, "error": "order_or_method_unavailable"}, 409)
+        if order.payment_status != "pending" or order.order_status != "pending_payment":
+            return _json({"ok": False, "error": "order_not_payable"}, 409)
+        order.payment_method_id = method.id
+        await session.commit()
+        return _no_store(_json({"ok": True, "method_id": method.id}))
+
+
 async def admin_index(request: web.Request) -> web.FileResponse:
     index = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
     # Telegram's Mini App and Cloudflare may retain static assets for hours.
@@ -611,6 +719,10 @@ def create_web_app(settings: Settings, bot: Bot, dispatcher: Dispatcher) -> web.
     install_key_routes(app, settings, app[MESSENGER_KEY], ADMIN_KEY)
     app.router.add_post("/telegram/webhook", webhook)
     app.router.add_get("/sub/{token}", subscription_feed)
+    app.router.add_get("/payment-miniapp/{order_id:[1-9][0-9]{0,18}}", payment_miniapp)
+    app.router.add_get("/miniapp/payment/methods/{order_id:[1-9][0-9]{0,18}}", payment_miniapp_methods)
+    app.router.add_post("/miniapp/payment/select/{order_id:[1-9][0-9]{0,18}}", payment_miniapp_select)
+    app.router.add_get("/miniapp/payment/assets/{asset}", payment_miniapp_asset)
     app.router.add_get("/admin-api/health", health)
     app.router.add_get("/admin-api/summary", summary)
     app.router.add_get("/admin-api/orders", orders)
