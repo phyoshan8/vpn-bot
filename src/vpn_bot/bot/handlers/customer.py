@@ -21,7 +21,6 @@ from vpn_bot.bot.keyboards import (
     language_keyboard,
     main_menu,
     payment_controls,
-    payment_methods_keyboard,
     plan_label,
     plans_keyboard,
     support_keyboard,
@@ -351,9 +350,9 @@ def checkout_summary(order_id, plan, locale):
 
 
 async def show_methods(message, order_id, methods, locale, *, plan=None, edit=False):
-    rows = payment_methods_keyboard(order_id, methods).inline_keyboard
+    rows = []
     miniapp_origin = public_origin(load_settings().public_base_url)
-    if miniapp_origin and rows:
+    if miniapp_origin:
         rows.insert(0, [InlineKeyboardButton(text=tr(locale, "📱 ငွေပေးချေနည်းရွေးရန်", "📱 Choose in Mini App"),
                         web_app=WebAppInfo(url=f"{miniapp_origin}/payment-miniapp/{order_id}"))])
     text = tr(locale, f"#{order_id} အတွက် ငွေပေးချေနည်းရွေးပါ။", f"Choose payment for order #{order_id}.")
