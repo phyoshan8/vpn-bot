@@ -1,4 +1,5 @@
-# Dedicated subscription hostname. Replace certificate paths for the deployed certificate.
+# Dedicated subscription hostname. The current VPS uses Cloudflare Tunnel directly;
+# this file is the equivalent nginx configuration for deployments that terminate TLS here.
 limit_req_zone $binary_remote_addr zone=vpn_sub:10m rate=30r/m;
 server {
     listen 443 ssl;
