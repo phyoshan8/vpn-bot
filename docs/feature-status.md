@@ -11,6 +11,10 @@
 - Inline payment method selection, native Telegram account-number copy, change, resume and cancel.
 - Payment buttons use conservative native Unicode colour markers for KBZPay, Wave and AYA Pay; configured
   display names and callback data remain authoritative. No unlicensed logo artwork is bundled.
+- Payment Mini App is implemented at `/payment-miniapp/{order_id}` on the configured bot/admin API origin. It
+  uses unmodified official Google Play app icons with provenance in `docs/payment-miniapp-assets.md`; unknown
+  brands keep text-only fallback. Telegram initData is HMAC-verified, short-lived, ownership checked and
+  rate-limited. The Mini App writes only `payment_method_id`, the same state selected by callbacks.
 - Admin-only HTTPS Mini App button and independent overview requests
 - Manual payment screenshot submission and admin approve/reject
 - Idempotent order approval and delivery retry/resend state

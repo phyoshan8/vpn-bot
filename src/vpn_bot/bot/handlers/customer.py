@@ -11,7 +11,7 @@ from html import escape
 from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandStart
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 from sqlalchemy import select
 
 from vpn_bot.bot.display import access_link, expired, expiry_text, plan_name, status, trial
@@ -26,7 +26,7 @@ from vpn_bot.bot.keyboards import (
     plans_keyboard,
     support_keyboard,
 )
-from vpn_bot.config import load_settings
+from vpn_bot.config import load_settings, public_origin
 from vpn_bot.db.models import OrderRecord, PaymentMethodRecord, SubscriptionRecord
 from vpn_bot.db.session import make_session_factory, write
 from vpn_bot.domain.order_lifecycle import customer_pending, payable
@@ -352,6 +352,10 @@ def checkout_summary(order_id, plan, locale):
 
 async def show_methods(message, order_id, methods, locale, *, plan=None, edit=False):
     rows = payment_methods_keyboard(order_id, methods).inline_keyboard
+    miniapp_origin = public_origin(load_settings().public_base_url)
+    if miniapp_origin and rows:
+        rows.insert(0, [InlineKeyboardButton(text=tr(locale, "📱 ငွေပေးချေနည်းရွေးရန်", "📱 Choose in Mini App"),
+                        web_app=WebAppInfo(url=f"{miniapp_origin}/payment-miniapp/{order_id}"))])
     text = tr(locale, f"#{order_id} အတွက် ငွေပေးချေနည်းရွေးပါ။", f"Choose payment for order #{order_id}.")
     if not rows:
         text = tr(locale, "ငွေပေးချေနည်း မရှိသေးပါ။ Support ကို ဆက်သွယ်ပါ။", "Payment is unavailable. Please contact support.")
