@@ -453,9 +453,9 @@ class KeyService:
 
     def store_configs(self, session, record, configs, status):
         record.subscription_link = "\n".join(uri for _, uri in configs)
-        if self.settings.public_base_url.startswith("https://"):
+        if self.settings.subscription_base_url.startswith("https://"):
             record.access_token = secrets.token_urlsafe(32)
-            record.subscription_link = f"{self.settings.public_base_url.rstrip('/')}/sub/{record.access_token}"
+            record.subscription_link = f"{self.settings.subscription_base_url.rstrip('/')}/sub/{record.access_token}"
         for tag, uri in configs:
             session.add(
                 NodeAccessRecord(

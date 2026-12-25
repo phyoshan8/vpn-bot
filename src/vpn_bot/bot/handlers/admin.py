@@ -186,7 +186,7 @@ async def handle_approve_order(message: Message) -> None:
             provisioner=build_provisioner(settings),
             now=datetime.utcnow(),
             node_codes=settings.default_node_codes,
-            public_base_url=settings.public_base_url,
+            public_base_url=settings.subscription_base_url,
         )
     except KeyError:
         await message.answer(f"Order #{order_id} was not found.")
@@ -222,7 +222,7 @@ async def handle_admin_action_callback(query: CallbackQuery) -> None:
                 build_provisioner(settings),
                 datetime.utcnow(),
                 settings.default_node_codes,
-                settings.public_base_url,
+                settings.subscription_base_url,
             )
         except KeyError:
             await query.message.answer("Order not found or unavailable")
@@ -281,7 +281,7 @@ async def handle_retry_provisioning_by_id(message: Message) -> None:
             provisioner=build_provisioner(settings),
             now=datetime.utcnow(),
             node_codes=settings.default_node_codes,
-            public_base_url=settings.public_base_url,
+            public_base_url=settings.subscription_base_url,
         )
     except KeyError:
         await message.answer(f"Order #{order_id} was not found.")

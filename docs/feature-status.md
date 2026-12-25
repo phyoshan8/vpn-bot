@@ -14,6 +14,7 @@
 - Idempotent order approval and delivery retry/resend state
 - Plans and payment methods stored in the application database
 - Opaque subscription feed URL; raw VLESS configs stay behind the feed
+- Dedicated configurable subscription hostname with admin-host separation, no-store/security headers and restricted nginx routing
 - Admin Mini App authentication through Telegram initData
 - Development-only bearer token for local dashboard testing
 - Customers, orders, clients, payment settings and audit views
