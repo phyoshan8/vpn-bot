@@ -105,10 +105,9 @@ async def test_checkout_inline_methods(store, methods, index, locale):
     assert escape(method.display_name) in text and escape(method.account_name) in text
     assert escape(method.instructions_my if locale == "my" else method.instructions_en) in text
     assert "screenshot" in text
-    check_details(method, text, buttons[0].copy_text)
     if locale == "en":
-        assert [b.text for b in buttons] == ["Copy account number", "Change payment method", "Back", "Cancel"]
-    assert [b.callback_data for b in buttons[1:]] == [
+        assert [b.text for b in buttons] == ["Change payment method", "Back", "Cancel"]
+    assert [b.callback_data for b in buttons] == [
         f"pay:{action}:{order.id}" for action in ("change", "back", "cancel")
     ]
     assert (await orders(store))[0].payment_method_id == method.id

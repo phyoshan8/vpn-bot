@@ -365,7 +365,6 @@ async def show_methods(message, order_id, methods, locale, *, plan=None, edit=Fa
             + "\n"
             + tr(locale, "ငွေပေးချေနည်းရွေးပါ။", "Choose a payment method.")
         )
-        from aiogram.types import CopyTextButton
         for method in methods:
             instructions = (
                 tr(locale, method.instructions_my, method.instructions_en)
@@ -381,13 +380,7 @@ async def show_methods(message, order_id, methods, locale, *, plan=None, edit=Fa
                 text += f"\n{escape(instructions)}"
             rows.append([
                 InlineKeyboardButton(
-                    text=tr(locale, "Copy account number", "Copy account number"),
-                    copy_text=CopyTextButton(text=method.account_number),
-                )
-            ])
-            rows.append([
-                InlineKeyboardButton(
-                    text=tr(locale, "Use this method", "Use this method"),
+                    text=tr(locale, f"{method.display_name} ကိုသုံးမည်", f"Use {method.display_name}"),
                     callback_data=f"payment:{method.id}:{order_id}",
                 )
             ])

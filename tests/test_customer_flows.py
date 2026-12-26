@@ -55,7 +55,7 @@ async def test_navigation_and_ownership(store):
         args = q.message.edit_text.await_args
         assert "A &amp; B" in args.args[0]
         rows = args.kwargs["reply_markup"].inline_keyboard
-        assert rows[0][0].copy_text.text == "000TEST"
+        assert rows[0][0].text == "Change payment method"
         assert f"pay:{action}:{order.id}" in {b.callback_data for row in rows for b in row}
         nav = event(f"pay:{action}:{order.id}")
         await handle_payment_method(nav)
