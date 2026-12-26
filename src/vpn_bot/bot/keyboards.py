@@ -93,19 +93,10 @@ def dashboard_keyboard(base_url):
 
 
 def payment_controls(order_id, locale, number=None):
-    from aiogram.types import CopyTextButton
-
     from vpn_bot.bot.i18n import tr
 
     rows = []
     if number:
-        rows.append(
-            [
-                InlineKeyboardButton(
-                    text=tr(locale, "အကောင့်နံပါတ်ကူးရန်", "Copy account number"), copy_text=CopyTextButton(text=number)
-                )
-            ]
-        )
         rows.append(
             [
                 InlineKeyboardButton(
