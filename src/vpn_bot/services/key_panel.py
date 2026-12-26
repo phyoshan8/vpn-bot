@@ -14,6 +14,16 @@ from vpn_bot.domain.models import Subscription
 from vpn_bot.integrations.factory import build_provisioner
 from vpn_bot.integrations.three_x_ui.keys import identifier, millis, uri_identity
 from vpn_bot.services.key_views import GB, identities
+from vpn_bot.services.plans import find_plan
+
+
+def expected_limit(sub):
+    if sub.traffic_limit_bytes is not None:
+        return sub.traffic_limit_bytes
+    # Historical records used this alias and some were created with the trial
+    # quota. Resolve it to the canonical catalog plan for panel reconciliation.
+    quota = find_plan(sub.plan_code).quota_gb if sub.plan_code == "premium_30d_50gb" else sub.quota_gb
+    return quota * GB
 
 
 @asynccontextmanager
@@ -68,6 +78,10 @@ def traffic(clients):
 
 
 async def provision(settings, sub):
+    # A null legacy traffic_limit_bytes means the plan quota is the intended
+    # panel limit.  Keep the conversion in one place so panel reads and writes
+    # cannot silently disagree about GB versus bytes.
+    limit = expected_limit(sub)
     request = Subscription(
         customer_id=sub.customer_id,
         plan_code=sub.plan_code,
@@ -95,7 +109,7 @@ async def provision(settings, sub):
                 raise ValueError("Invalid clients")
             for identity in ids:
                 c = inventory[identity]
-                if not c.enabled or c.limit != sub.traffic_limit_bytes or c.expiry != millis(sub.expires_at):
+                if not c.enabled or c.limit != limit or c.expiry != millis(sub.expires_at):
                     raise ValueError("Verify client configuration")
         return list(zip(tags, configs, strict=True))
 
@@ -130,6 +144,15 @@ async def synchronize(settings, sub, nodes, action, changes, telegram_id):
         if any(c.telegram_id not in (0, telegram_id) for c in clients):
             raise ValueError("Customer mismatch")
         if action == "usage":
+            limit = expected_limit(sub)
+            if any(c.limit != limit for c in clients):
+                # Refresh is also the safe reconciliation point for legacy
+                # keys. Preserve usage while restoring the plan limit.
+                await provider.update_keys(clients, limit=limit)
+                inventory = await provider.key_clients()
+                clients = [inventory[key] for key in sorted(ids)]
+                if any(c.limit != limit for c in clients):
+                    raise ValueError("Panel limit update not verified")
             return traffic(clients)
         if (
             "quota_gb" in changes
