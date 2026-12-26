@@ -25,7 +25,7 @@ from vpn_bot.bot.keyboards import (
     plans_keyboard,
     support_keyboard,
 )
-from vpn_bot.config import load_settings, public_origin
+from vpn_bot.config import load_settings
 from vpn_bot.db.models import OrderRecord, PaymentMethodRecord, SubscriptionRecord
 from vpn_bot.db.session import make_session_factory, write
 from vpn_bot.domain.order_lifecycle import customer_pending, payable
@@ -351,18 +351,48 @@ def checkout_summary(order_id, plan, locale):
 
 async def show_methods(message, order_id, methods, locale, *, plan=None, edit=False):
     rows = []
-    miniapp_origin = public_origin(load_settings().public_base_url)
+    miniapp_origin = None
     if miniapp_origin:
         rows.insert(0, [InlineKeyboardButton(text=tr(locale, "📱 ငွေပေးချေနည်းရွေးရန်", "📱 Choose in Mini App"),
                         web_app=WebAppInfo(url=f"{miniapp_origin}/payment-miniapp/{order_id}"))])
     text = tr(locale, f"#{order_id} အတွက် ငွေပေးချေနည်းရွေးပါ။", f"Choose payment for order #{order_id}.")
-    if not rows:
+    methods = [method for method in methods if available(method)]
+    if not methods:
         text = tr(locale, "ငွေပေးချေနည်း မရှိသေးပါ။ Support ကို ဆက်သွယ်ပါ။", "Payment is unavailable. Please contact support.")
     elif plan:
         text = (
             checkout_summary(order_id, plan, locale)
             + "\n"
             + tr(locale, "ငွေပေးချေနည်းရွေးပါ။", "Choose a payment method.")
+        )
+        from aiogram.types import CopyTextButton
+        for method in methods:
+            instructions = (
+                tr(locale, method.instructions_my, method.instructions_en)
+                or method.instructions_my
+                or method.instructions_en
+            )
+            text += (
+                f"\n\n💳 <b>{escape(method.display_name)}</b>"
+                f"\n👤 <code>{escape(method.account_name)}</code>"
+                f"\n📞 <code>{escape(method.account_number)}</code>"
+            )
+            if instructions:
+                text += f"\n{escape(instructions)}"
+            rows.append([
+                InlineKeyboardButton(
+                    text=tr(locale, "Copy account number", "Copy account number"),
+                    copy_text=CopyTextButton(text=method.account_number),
+                )
+            ])
+            rows.append([
+                InlineKeyboardButton(
+                    text=tr(locale, "Use this method", "Use this method"),
+                    callback_data=f"payment:{method.id}:{order_id}",
+                )
+            ])
+        text += "\n\n" + tr(
+            locale, "ငွေပေးပြီး screenshot ကို ဒီ chat ထဲပို့ပါ။", "After paying, send the screenshot in this chat."
         )
     rows.extend(payment_controls(order_id, locale))
     markup = InlineKeyboardMarkup(inline_keyboard=rows)

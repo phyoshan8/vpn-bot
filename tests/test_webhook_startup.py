@@ -59,4 +59,14 @@ async def test_webhook_and_dashboard_same_listener(store, monkeypatch):
         assert (await client.get("/admin-api/summary")).status == 401
         assert (await client.post("/telegram/webhook")).status == 403
         assert (await client.get("/admin")).headers["Cache-Control"] == "no-store, no-cache, must-revalidate, max-age=0"
-        assert (await client.get("/admin")).headers["X-Frame-Options"] == "DENY"
+        admin_headers = (await client.get("/admin")).headers
+        assert "X-Frame-Options" not in admin_headers
+        assert (
+            admin_headers["Content-Security-Policy"]
+            == "frame-ancestors https://web.telegram.org https://*.telegram.org"
+        )
+        payment_headers = (await client.get("/payment-miniapp/1")).headers
+        assert "X-Frame-Options" not in payment_headers
+        assert payment_headers["Content-Security-Policy"] == admin_headers["Content-Security-Policy"]
+        webhook_headers = (await client.post("/telegram/webhook")).headers
+        assert webhook_headers["X-Frame-Options"] == "DENY"
