@@ -132,7 +132,15 @@ async def security_headers_middleware(request: web.Request, handler):
     except web.HTTPException as exc:
         response = exc
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("X-Frame-Options", "DENY")
+    frameable_miniapp = request.path == "/admin" or request.path.startswith("/admin/")
+    frameable_miniapp = frameable_miniapp or request.path.startswith("/payment-miniapp/")
+    if frameable_miniapp:
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "frame-ancestors https://web.telegram.org https://*.telegram.org",
+        )
+    else:
+        response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     return response
